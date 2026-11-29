@@ -4,6 +4,9 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { ingestLead } from "@/lib/lead-ingest"
 import { tagsForFormLead } from "@/lib/facebook-form-tags"
+import { normalizeLeadFields } from "@/lib/facebook"
+import { applyTagAndEnroll } from "@/lib/lead-ingest"
+import { prisma } from "@/lib/prisma"
 
 const GRAPH = "https://graph.facebook.com/v25.0"
 
@@ -23,6 +26,7 @@ export async function POST(req: Request) {
 
   let imported = 0
   let skipped = 0
+  let repaired = 0
   let cursor: string | null = null
 
   // Paginate through all leads in the form
@@ -47,6 +51,7 @@ export async function POST(req: Request) {
     for (const lead of leads) {
       const fields: Record<string, string> = {}
       for (const f of lead.field_data || []) fields[f.name] = f.values?.[0] || ""
+      Object.assign(fields, normalizeLeadFields({ ...fields }))
 
       const fullName = fields["full_name"] || fields["name"] || ""
       const nameParts = fullName.trim().split(" ")
@@ -59,13 +64,47 @@ export async function POST(req: Request) {
 
       // Extract any UTM / hidden tag fields from the form submission
       const utmCampaign = fields["utm_campaign"] || undefined
-      const hiddenTag = fields["tag"] || fields["source_tag"] || fields["hidden_tag"] || fields["custom_tag"] || undefined
-      const autoTags: string[] = []
-      if (utmCampaign) autoTags.push(utmCampaign)
-      if (hiddenTag) autoTags.push(hiddenTag)
-      // Always tag with formName so campaign-triggered smart plans can fire
-      if (formName) autoTags.push(formName)
-      for (const t of tagsForFormLead(formId, [formName, utmCampaign])) if (!autoTags.includes(t)) autoTags.push(t)
+      const autoTagsFor = (_l: any): string[] => {
+        const hiddenTag = fields["tag"] || fields["source_tag"] || fields["hidden_tag"] || fields["custom_tag"] || undefined
+        const t: string[] = []
+        if (utmCampaign) t.push(utmCampaign)
+        if (hiddenTag) t.push(hiddenTag)
+        // Always tag with formName so campaign-triggered smart plans can fire
+        if (formName) t.push(formName)
+        for (const x of tagsForFormLead(formId, [formName, utmCampaign])) if (!t.includes(x)) t.push(x)
+        return t
+      }
+      const autoTags = autoTagsFor(lead)
+
+      // Already in the CRM from the webhook: fill in what an earlier version
+      // missed (Spanish-named fields left name/phone/email empty) instead of
+      // creating a duplicate, and take it out of the generic first-time-buyer
+      // plan it was wrongly given.
+      const existing = await prisma.contact.findFirst({
+        where: { facebookLeadId: lead.id },
+        select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+      })
+      if (existing) {
+        const fix: Record<string, string> = {}
+        if (phone && !existing.phone) fix.phone = phone
+        if (email && !existing.email) fix.email = email
+        if (firstName && firstName !== "Facebook" && (!existing.firstName || existing.firstName === "Facebook")) fix.firstName = firstName
+        if (lastName && (!existing.lastName || existing.lastName === "Lead")) fix.lastName = lastName
+        if (Object.keys(fix).length) {
+          await prisma.contact.update({ where: { id: existing.id }, data: fix }).catch(e => console.error("[sync-form-leads] repair failed:", e))
+          repaired++
+          console.log(`[sync-form-leads] repaired ${existing.id}: ${Object.keys(fix).join(", ")}`)
+        }
+        if (autoTagsFor(lead).length) {
+          await prisma.smartPlanEnrollment.deleteMany({
+            where: { contactId: existing.id, plan: { name: { contains: "Compradores de Primera Vez" } } },
+          }).catch(() => {})
+          for (const t of autoTagsFor(lead)) await applyTagAndEnroll(existing.id, t).catch(() => {})
+        }
+        skipped++
+        continue
+      }
+
 
       try {
         await ingestLead({
@@ -89,5 +128,5 @@ export async function POST(req: Request) {
     }
   } while (cursor)
 
-  return NextResponse.json({ imported, skipped })
+  return NextResponse.json({ imported, skipped, repaired })
 }
