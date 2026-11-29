@@ -21,7 +21,7 @@ function pageId() {
 // System User token does not expire either, so this stays a one-time cost per boot.
 let cachedPageToken: string | null = null
 
-async function pageToken(): Promise<string> {
+export async function pageToken(): Promise<string> {
   if (cachedPageToken) return cachedPageToken
   const configured = token()
   const id = pageId()

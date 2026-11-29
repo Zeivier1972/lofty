@@ -4,7 +4,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { ingestLead } from "@/lib/lead-ingest"
 import { tagsForFormLead } from "@/lib/facebook-form-tags"
-import { normalizeLeadFields } from "@/lib/facebook"
+import { normalizeLeadFields, pageToken } from "@/lib/facebook"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { prisma } from "@/lib/prisma"
 
@@ -21,7 +21,21 @@ export async function POST(req: Request) {
   const { formId, formName } = await req.json()
   if (!formId) return NextResponse.json({ error: "formId required" }, { status: 400 })
 
-  const tok = token()
+  // The configured token can be a Business-Manager system-user token, which
+  // Graph refuses for /{form}/leads ("Object ... does not exist", code 100/33).
+  // Use the Page's own token: the connected account's (the one that lists the
+  // forms on Integrations), else the Page token derived from the configured one.
+  const account = await prisma.socialAccount.findFirst({
+    where: { platform: "FACEBOOK", isConnected: true, accessToken: { not: null } },
+    select: { accessToken: true },
+  }).catch(() => null)
+  const candidates = Array.from(new Set([account?.accessToken, await pageToken().catch(() => ""), token()].filter(Boolean))) as string[]
+  // First token that Graph accepts for this form's leads.
+  let tok = candidates[0] || ""
+  for (const t of candidates) {
+    const probe = await fetch(`${GRAPH}/${formId}/leads?limit=1&access_token=${t}`).catch(() => null)
+    if (probe?.ok) { tok = t; break }
+  }
   if (!tok) return NextResponse.json({ error: "FB_PAGE_ACCESS_TOKEN not configured" }, { status: 500 })
 
   let imported = 0
