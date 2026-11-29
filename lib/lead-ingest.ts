@@ -283,7 +283,11 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
 
   // Auto-enroll in Compradores de Primera Vez plan unless international (non-US phone)
   const isInternational = phone ? (phone.startsWith("+") && !phone.startsWith("+1")) : false
-  if (!isInternational) {
+  // A lead that arrives with campaign tags (Parkside, Domus, an event…) gets
+  // that campaign's plan through the tag; the generic first-time-buyer plan
+  // on top sent investors content for a different audience.
+  const hasCampaignTags = (tags || []).some(t => t && t.trim())
+  if (!isInternational && !hasCampaignTags) {
     prisma.smartPlan.findFirst({ where: { name: { contains: "Compradores de Primera Vez" } } })
       .then(async plan => {
         if (!plan) return

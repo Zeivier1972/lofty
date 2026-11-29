@@ -213,6 +213,39 @@ export async function getFacebookUserProfile(psid: string): Promise<{ firstName:
 // it fails so the caller can log it AND surface it in the CRM (a webhook can be
 // delivered while lead RETRIEVAL still fails — that's the `leads_retrieval`
 // permission, a separate grant from webhook delivery).
+/**
+ * Lead-form answers keyed the way the rest of the CRM reads them.
+ *
+ * Meta names a form's standard questions in the form's language: a Spanish
+ * form sends "nombre_completo", "número_de_teléfono", "correo_electrónico"
+ * instead of full_name / phone_number / email. Read as-is, those leads arrived
+ * with no name, phone or email (the Parkside form, Nov 2026), so no text,
+ * email or WhatsApp could reach them. Aliases are copied onto the standard
+ * keys and the originals dropped (so they don't repeat in the notes);
+ * everything else is kept untouched.
+ */
+const LEAD_FIELD_ALIASES: Record<string, string> = {
+  nombre_completo: "full_name", nombre_y_apellido: "full_name", nombre: "full_name",
+  primer_nombre: "first_name", apellido: "last_name", apellidos: "last_name",
+  numero_de_telefono: "phone_number", telefono: "phone_number", celular: "phone_number",
+  numero_de_celular: "phone_number", whatsapp: "phone_number", numero_de_whatsapp: "phone_number",
+  correo_electronico: "email", correo: "email", email_address: "email",
+  ciudad: "city", codigo_postal: "zip_code",
+}
+const fieldKey = (k: string) => k.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")
+
+export function normalizeLeadFields(raw: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    const std = LEAD_FIELD_ALIASES[fieldKey(k)]
+    if (std) { if (v && !out[std]) out[std] = v }
+    else if (!(k in out) || !out[k]) out[k] = v
+  }
+  // Phone typed by the person, when the form only had Meta's prefilled one.
+  if (!out.phone_number && !out.phone && out.user_provided_phone_number) out.phone_number = out.user_provided_phone_number
+  return out
+}
+
 export async function fetchFacebookLeadData(
   leadgenId: string,
 ): Promise<{ data: Record<string, string> | null; error: string | null }> {
@@ -233,7 +266,7 @@ export async function fetchFacebookLeadData(
     const d = await res.json()
     const result: Record<string, string> = {}
     for (const f of d.field_data || []) result[f.name] = f.values?.[0] || ""
-    return { data: result, error: null }
+    return { data: normalizeLeadFields(result), error: null }
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e)
     console.error("[FB] getFacebookLeadData exception:", error)
