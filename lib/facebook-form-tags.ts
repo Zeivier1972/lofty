@@ -14,8 +14,29 @@ const FORM_TAGS: Record<string, string[]> = {
   "994892339879659": ["Parkside"],
 }
 
+/**
+ * Form name → tag. The webhook looks the form's name up on Facebook, so a new
+ * form only needs a matching name here (no id needed).
+ */
+const FORM_NAME_TAGS: { match: RegExp; tag: string }[] = [
+  // "Local - Miami" (Dec 2026) — local buyers.
+  { match: /\blocal\s*-?\s*miami\b/i, tag: "Local Miami" },
+]
+
+/**
+ * Tags that only LABEL a lead (for filtering). Unlike campaign tags such as
+ * "Parkside", they don't replace the generic "Compradores de Primera Vez" plan.
+ */
+const LABEL_TAGS = new Set(FORM_NAME_TAGS.map(r => r.tag.toLowerCase()))
+export const isLabelTag = (t: string) => LABEL_TAGS.has(t.trim().toLowerCase())
+
+/** The label tag a form name maps to, if any. */
+export const formNameTag = (name?: string | null) =>
+  (name && FORM_NAME_TAGS.find(r => r.match.test(name))?.tag) || null
+
 export function tagsForFormLead(formId?: string | null, names: (string | null | undefined)[] = []): string[] {
   const tags = new Set<string>(formId ? FORM_TAGS[String(formId)] ?? [] : [])
   if (names.some(n => n && /\bpark\s?side\b/i.test(n))) tags.add("Parkside")
+  for (const n of names) { const t = formNameTag(n); if (t) tags.add(t) }
   return Array.from(tags)
 }

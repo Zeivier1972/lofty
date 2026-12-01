@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { ingestLead } from "@/lib/lead-ingest"
-import { tagsForFormLead } from "@/lib/facebook-form-tags"
+import { tagsForFormLead, formNameTag, isLabelTag } from "@/lib/facebook-form-tags"
 import { normalizeLeadFields, pageToken } from "@/lib/facebook"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { prisma } from "@/lib/prisma"
@@ -84,7 +84,8 @@ export async function POST(req: Request) {
         if (utmCampaign) t.push(utmCampaign)
         if (hiddenTag) t.push(hiddenTag)
         // Always tag with formName so campaign-triggered smart plans can fire
-        if (formName) t.push(formName)
+        // (unless the form has a label tag of its own, e.g. "Local Miami").
+        if (formName && !formNameTag(formName)) t.push(formName)
         for (const x of tagsForFormLead(formId, [formName, utmCampaign])) if (!t.includes(x)) t.push(x)
         return t
       }
@@ -110,7 +111,8 @@ export async function POST(req: Request) {
           console.log(`[sync-form-leads] repaired ${existing.id}: ${Object.keys(fix).join(", ")}`)
         }
         if (autoTagsFor(lead).length) {
-          await prisma.smartPlanEnrollment.deleteMany({
+          // Campaign tags bring their own plan; label-only tags keep the generic one.
+          if (autoTagsFor(lead).some(t => !isLabelTag(t))) await prisma.smartPlanEnrollment.deleteMany({
             where: { contactId: existing.id, plan: { name: { contains: "Compradores de Primera Vez" } } },
           }).catch(() => {})
           for (const t of autoTagsFor(lead)) await applyTagAndEnroll(existing.id, t).catch(() => {})

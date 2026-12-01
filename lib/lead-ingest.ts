@@ -5,6 +5,7 @@ import { sendEmail } from "@/lib/email"
 import { sendSMS, sendWhatsApp, sendWhatsAppTemplate, toE164 } from "@/lib/sms"
 import { sendCapiEvent, type CapiBrowserSignals } from "@/lib/facebook"
 import { findEventByTag } from "@/lib/events"
+import { isLabelTag } from "@/lib/facebook-form-tags"
 import { appendEventLeadToSheet } from "@/lib/google-sheets"
 
 export interface LeadData {
@@ -286,7 +287,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
   // A lead that arrives with campaign tags (Parkside, Domus, an event…) gets
   // that campaign's plan through the tag; the generic first-time-buyer plan
   // on top sent investors content for a different audience.
-  const hasCampaignTags = (tags || []).some(t => t && t.trim())
+  const hasCampaignTags = (tags || []).some(t => t && t.trim() && !isLabelTag(t))
   if (!isInternational && !hasCampaignTags) {
     prisma.smartPlan.findFirst({ where: { name: { contains: "Compradores de Primera Vez" } } })
       .then(async plan => {
