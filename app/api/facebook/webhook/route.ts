@@ -21,7 +21,7 @@ import { ingestLead, enrollContactInPlanByName } from "@/lib/lead-ingest"
 import { detectProject, projectReply, type Project } from "@/lib/projects"
 import { handleCommentKeyword, handleOtherComment, postContextFor } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
-import { getFacebookPostMessage } from "@/lib/facebook"
+import { getFacebookPostMessage, getFormName } from "@/lib/facebook"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
 import { generateSocialAIReply, getMatchingProperties, getMatchingPreConstruction, notifyCatherineAboutLead } from "@/lib/social-ai-chat"
 import { stopOnAbuse } from "@/lib/abusive-message"
@@ -200,7 +200,8 @@ export async function POST(req: Request) {
           if (utmContent) tags.push(utmContent)
           if (hiddenTag) tags.push(hiddenTag)
           // Tags from the form itself (e.g. the Parkside form → "Parkside").
-          for (const t of tagsForFormLead(form_id, [campaign_name, ad_name, utmCampaign, utmContent])) {
+          const formName = form_id ? await getFormName(form_id) : null
+          for (const t of tagsForFormLead(form_id, [campaign_name, ad_name, utmCampaign, utmContent, formName])) {
             if (!tags.includes(t)) tags.push(t)
           }
 

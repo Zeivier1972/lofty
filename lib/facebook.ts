@@ -43,6 +43,20 @@ export async function pageToken(): Promise<string> {
   return configured
 }
 
+// A lead form's name (cached), so the webhook can tag by form name.
+const formNames = new Map<string, string>()
+export async function getFormName(formId: string): Promise<string | null> {
+  const id = String(formId)
+  if (formNames.has(id)) return formNames.get(id)!
+  try {
+    const res = await fetch(`${GRAPH}/${id}?fields=name&access_token=${await pageToken()}`, { signal: AbortSignal.timeout(10000) })
+    const data = await res.json()
+    if (res.ok && data.name) { formNames.set(id, data.name); return data.name }
+    console.warn(`[FB] form ${id} name lookup failed:`, JSON.stringify(data).slice(0, 200))
+  } catch (e) { console.warn(`[FB] form ${id} name lookup error:`, e) }
+  return null
+}
+
 // A token-shaped Graph failure — as opposed to a real one like a closed 24h window.
 function isTokenError(data: any): boolean {
   const e = data?.error
