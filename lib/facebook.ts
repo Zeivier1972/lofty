@@ -288,6 +288,79 @@ export async function fetchFacebookLeadData(
   }
 }
 
+export interface LeadAdInfo {
+  campaignName?: string
+  adsetName?: string
+  adName?: string
+  platform?: string   // "fb" | "ig"
+  isOrganic?: boolean
+}
+
+const adInfoCache = new Map<string, LeadAdInfo>()
+
+/** Campaign / ad set / ad names for an ad id (cached per ad). Never throws. */
+export async function getAdInfo(adId: string): Promise<LeadAdInfo> {
+  const hit = adInfoCache.get(adId)
+  if (hit) return hit
+  try {
+    const r = await fetch(`${GRAPH}/${adId}?fields=name,adset{name},campaign{name}&access_token=${await pageToken()}`, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}))
+      console.warn("[FB] getAdInfo:", r.status, e?.error?.message || "")
+      return {}
+    }
+    const a = await r.json()
+    const info: LeadAdInfo = { adName: a?.name, adsetName: a?.adset?.name, campaignName: a?.campaign?.name }
+    if (info.campaignName) adInfoCache.set(adId, info)
+    return info
+  } catch { return {} }
+}
+
+/**
+ * Which campaign / ad set / ad a lead came from. Best-effort: the lead's own
+ * ad fields first, then the ad itself (by ad_id from the webhook). Never
+ * throws — a lead is ingested even when Facebook won't return these.
+ */
+export async function getLeadAdInfo(leadgenId: string, adId?: string | null): Promise<LeadAdInfo> {
+  if (!token()) return {}
+  const tok = await pageToken()
+  const get = async (url: string) => {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}))
+        console.warn("[FB] getLeadAdInfo:", r.status, e?.error?.message || "")
+        return null
+      }
+      return await r.json()
+    } catch { return null }
+  }
+  const lead = await get(`${GRAPH}/${leadgenId}?fields=ad_id,ad_name,adset_name,campaign_name,platform,is_organic&access_token=${tok}`)
+  const info: LeadAdInfo = {
+    campaignName: lead?.campaign_name || undefined,
+    adsetName: lead?.adset_name || undefined,
+    adName: lead?.ad_name || undefined,
+    platform: lead?.platform || undefined,
+    isOrganic: typeof lead?.is_organic === "boolean" ? lead.is_organic : undefined,
+  }
+  const ad = adId || lead?.ad_id
+  if (!info.campaignName && ad) {
+    const a = await getAdInfo(String(ad))
+    info.campaignName = a.campaignName
+    info.adsetName = info.adsetName || a.adsetName
+    info.adName = info.adName || a.adName
+  }
+  return info
+}
+
+/** One line for the contact's notes, e.g. "Anuncio: Camp › Set › Ad (Instagram)". */
+export function describeLeadAd(i: LeadAdInfo): string {
+  const path = [i.campaignName, i.adsetName, i.adName].filter(Boolean).join(" › ")
+  if (!path) return ""
+  const where = i.platform === "ig" ? "Instagram" : i.platform === "fb" ? "Facebook" : ""
+  return `Anuncio: ${path}${where ? ` (${where})` : ""}`
+}
+
 // Back-compat wrapper — returns just the field map (or null on failure).
 export async function getFacebookLeadData(leadgenId: string): Promise<Record<string, string> | null> {
   const { data } = await fetchFacebookLeadData(leadgenId)

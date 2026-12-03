@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import { tagsForFormLead } from "@/lib/facebook-form-tags"
+import { tagsForFormLead, campaignLabelTag } from "@/lib/facebook-form-tags"
 import { NextResponse } from "next/server"
 import { readMetaWebhook } from "@/lib/meta-webhook"
 import { prisma } from "@/lib/prisma"
@@ -21,7 +21,7 @@ import { ingestLead, enrollContactInPlanByName } from "@/lib/lead-ingest"
 import { detectProject, projectReply, type Project } from "@/lib/projects"
 import { handleCommentKeyword, handleOtherComment, postContextFor } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
-import { getFacebookPostMessage, getFormName } from "@/lib/facebook"
+import { getFacebookPostMessage, getFormName, getLeadAdInfo, describeLeadAd } from "@/lib/facebook"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
 import { generateSocialAIReply, getMatchingProperties, getMatchingPreConstruction, notifyCatherineAboutLead } from "@/lib/social-ai-chat"
 import { stopOnAbuse } from "@/lib/abusive-message"
@@ -131,9 +131,15 @@ export async function POST(req: Request) {
 
       // ── Lead Ad form submissions ─────────────────────────────────────────────
       if (change.field === "leadgen") {
-        const { leadgen_id, campaign_name, ad_name, form_id } = change.value || {}
+        const { leadgen_id, form_id, ad_id } = change.value || {}
         if (!leadgen_id) continue
-        console.log(`[FB webhook leadgen] received leadgen_id=${leadgen_id} campaign=${campaign_name || ad_name || "?"}`)
+        // The webhook carries only ids — look up which campaign/ad set/ad it
+        // came from, so leads from different campaigns on the same form can
+        // be told apart.
+        const adInfo = await getLeadAdInfo(leadgen_id, ad_id)
+        const campaign_name = adInfo.campaignName
+        const ad_name = adInfo.adName
+        console.log(`[FB webhook leadgen] received leadgen_id=${leadgen_id} campaign=${campaign_name || "?"} adset=${adInfo.adsetName || "?"} ad=${ad_name || "?"}`)
 
         try {
           const { data: fields, error: fetchErr } = await fetchFacebookLeadData(leadgen_id)
@@ -204,6 +210,10 @@ export async function POST(req: Request) {
           for (const t of tagsForFormLead(form_id, [campaign_name, ad_name, utmCampaign, utmContent, formName])) {
             if (!tags.includes(t)) tags.push(t)
           }
+          // "Campaña: <name>" label tag — filters leads by campaign without
+          // changing which smart plan they get.
+          const campTag = campaignLabelTag(campaign_name)
+          if (campTag && !tags.includes(campTag)) tags.push(campTag)
 
           // Append UTM data to notes for visibility in the contact timeline
           const utmNote = [
@@ -230,7 +240,7 @@ export async function POST(req: Request) {
             .map(([k, v]) => `${k.replace(/_/g, " ")}: ${String(v).trim()}`)
             .join(" | ")
 
-          const allNotes = [notes, customAnswers, utmNote].filter(Boolean).join(" | ") || undefined
+          const allNotes = [notes, customAnswers, utmNote, describeLeadAd(adInfo)].filter(Boolean).join(" | ") || undefined
 
           // The event day the lead picked ("¿Qué día quieres atender?") — feeds
           // the event sheet's "Registered At" column.

@@ -28,7 +28,17 @@ const FORM_NAME_TAGS: { match: RegExp; tag: string }[] = [
  * "Parkside", they don't replace the generic "Compradores de Primera Vez" plan.
  */
 const LABEL_TAGS = new Set(FORM_NAME_TAGS.map(r => r.tag.toLowerCase()))
-export const isLabelTag = (t: string) => LABEL_TAGS.has(t.trim().toLowerCase())
+export const isLabelTag = (t: string) =>
+  LABEL_TAGS.has(t.trim().toLowerCase()) || /^campa(ñ|n)a:/i.test(t.trim())
+
+/**
+ * "Campaña: <Facebook campaign name>" — tells apart leads from different
+ * campaigns that share the same form. A label tag: it never changes the plan.
+ */
+export const campaignLabelTag = (campaignName?: string | null) => {
+  const n = (campaignName || "").replace(/\s+/g, " ").trim()
+  return n ? `Campaña: ${n.slice(0, 80)}` : null
+}
 
 /** The label tag a form name maps to, if any. */
 export const formNameTag = (name?: string | null) =>
