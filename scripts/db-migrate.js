@@ -1917,6 +1917,155 @@ async function disableAvatarVideosOnce(db) {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
+
+// ─── Webinar follow-up plans ─────────────────────────────────────────────────
+//
+// Enrolled by the webinar-reminders cron right after the post-webinar email,
+// split by what the person did. Short, personal, one ask per message; any SMS
+// reply pauses the plan and hands the lead to Sofía/Catherine (twilio/sms →
+// lead-flow), so the sequence only keeps going for people who stay silent.
+// `delay` is days since the PREVIOUS step.
+
+const WEBINAR_ATTENDED_PLAN = "Webinar — Asistió · Llamada"
+const WEBINAR_NOSHOW_PLAN = "Webinar — No asistió · Reactivar"
+
+function webinarShell(inner) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1f2937;font-size:15px;line-height:1.65;">
+${inner}
+<p style="margin-top:26px;">Catherine Gomez<br/><span style="color:#6b7280;font-size:13px;">Realtor en Miami &bull; {agent_phone} &bull; WhatsApp</span></p>
+</div>`
+}
+const webinarBtn = (label, href = "{calendly_url}") =>
+  `<p style="margin:24px 0;"><a href="${href}" style="background:#0369a1;color:#ffffff;padding:13px 28px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block;">${label} →</a></p>`
+
+async function seedWebinarPlans(db) {
+  if (!(await db.smartPlan.findFirst({ where: { name: WEBINAR_ATTENDED_PLAN } }))) {
+    await db.smartPlan.create({
+      data: {
+        name: WEBINAR_ATTENDED_PLAN,
+        description: "Para quien ASISTIÓ al webinar (se inscribe solo, después del correo de seguimiento). Meta: una llamada de 20 minutos. Llamada de Catherine en las primeras 24 h, una pregunta de calificación por SMS, horarios reales para agendar, respuestas a las dudas más comunes, invitación al próximo webinar y un cierre. ~19 días. Se pausa si responde o agenda.",
+        trigger: "MANUAL",
+        isActive: true,
+        steps: {
+          create: [
+            {
+              order: 0, type: "TASK", delay: 0, taskType: "CALL",
+              taskTitle: "📞 Llamar a {first_name} — asistió al webinar (lead caliente)",
+              content: "Asistió al webinar. Llamar en las primeras 24 horas: es cuando más responde. Preguntar: ¿qué le llamó la atención?, ¿compra en los próximos 6 meses?, ¿presupuesto y forma de pago (contado / financiado)?. Meta: agendar la cita de 20 minutos.",
+            },
+            {
+              order: 1, type: "SMS", delay: 1,
+              content: "Hola {first_name}, soy Catherine. Gracias por quedarte en el webinar! Una pregunta rapida para no mandarte cosas que no te sirven: estas pensando comprar en los proximos 6 meses o todavia estas explorando?",
+            },
+            {
+              order: 2, type: "EMAIL", delay: 2,
+              subject: "{first_name}, las 3 preguntas que más me hicieron en el webinar",
+              content: webinarShell(`<p>Hola {first_name},</p>
+<p>Después de cada webinar me llegan casi las mismas preguntas. Te dejo las tres más comunes con la respuesta corta:</p>
+<p><strong>1. ¿Puedo comprar si no vivo en Estados Unidos?</strong><br/>Sí. No necesitas residencia ni visa para comprar. Lo que cambia es cómo se financia y qué documentos se piden.</p>
+<p><strong>2. ¿Cuánto necesito para empezar?</strong><br/>Depende del proyecto y de si compras de contado o con préstamo. En preconstrucción se paga por etapas, y para extranjeros los préstamos suelen pedir una inicial más alta. Lo vemos con números reales para tu caso.</p>
+<p><strong>3. ¿Quién se encarga del alquiler si no estoy aquí?</strong><br/>Hay administradoras que se ocupan de todo: inquilinos, mantenimiento y reportes. Te explico cómo funciona y cuánto cuesta.</p>
+<p>Cada caso es distinto, por eso prefiero verlo contigo. Son 20 minutos, en español, sin compromiso:</p>
+${webinarBtn("Agendar 20 minutos")}
+<p style="color:#6b7280;font-size:13px;">O respóndeme este correo con tu pregunta y te contesto yo.</p>`),
+            },
+            {
+              order: 3, type: "SMS", delay: 2,
+              content: "{first_name}, para ver tu caso con numeros reales (20 min, sin compromiso). {time_options}",
+            },
+            {
+              order: 4, type: "EMAIL", delay: 3,
+              subject: "Los 3 errores que más le cuestan a quien compra en Miami desde afuera",
+              content: webinarShell(`<p>Hola {first_name},</p>
+<p>Llevo años acompañando a compradores que viven fuera de Estados Unidos, y los errores que más dinero cuestan casi siempre son los mismos:</p>
+<p><strong>1. Elegir el apartamento antes que el plan.</strong> Primero se define presupuesto, forma de pago y objetivo (alquilar, vivir, revender). Después se elige la unidad.</p>
+<p><strong>2. No contar los gastos de cada mes.</strong> Cuota de mantenimiento, seguro, impuestos y administración cambian mucho el rendimiento real.</p>
+<p><strong>3. Firmar sin entender el contrato de preconstrucción.</strong> Plazos, depósitos y qué pasa si la obra se retrasa: todo eso se revisa antes, no después.</p>
+<p>Si quieres, revisamos juntos cómo evitar los tres en tu caso:</p>
+${webinarBtn("Revisar mi caso con Catherine")}`),
+            },
+            {
+              order: 5, type: "SMS", delay: 4,
+              content: "{first_name}, vamos a repetir el webinar en vivo con preguntas al final. Si te quedo alguna duda, traela y la vemos ahi: {next_webinar_url}",
+            },
+            {
+              order: 6, type: "EMAIL", delay: 4,
+              subject: "¿Lo dejo aquí, {first_name}?",
+              content: webinarShell(`<p>Hola {first_name},</p>
+<p>No quiero llenarte el correo, así que te pregunto directo. Respóndeme con una sola palabra:</p>
+<p><strong>"Ahora"</strong>: quieres avanzar y lo vemos esta semana.<br/>
+<strong>"Más adelante"</strong>: te escribo en unos meses con lo nuevo.<br/>
+<strong>"No"</strong>: no te escribo más, sin problema.</p>
+<p>Cualquiera de las tres me ayuda.</p>`),
+            },
+            {
+              order: 7, type: "TASK", delay: 3, taskType: "CALL",
+              taskTitle: "📞 Último intento: llamar a {first_name} (asistió al webinar, no ha respondido)",
+              content: "Asistió al webinar y no ha respondido a los mensajes. Último intento de llamada; si no contesta, dejar mensaje de voz corto e invitar al próximo webinar.",
+            },
+          ],
+        },
+      },
+    })
+    console.log(`[db-migrate] Created "${WEBINAR_ATTENDED_PLAN}"`)
+  }
+
+  if (!(await db.smartPlan.findFirst({ where: { name: WEBINAR_NOSHOW_PLAN } }))) {
+    await db.smartPlan.create({
+      data: {
+        name: WEBINAR_NOSHOW_PLAN,
+        description: "Para quien se inscribió al webinar pero NO entró (se inscribe solo, después del correo con la grabación). Meta: que vuelva al próximo webinar en vivo o que agende 20 minutos. Pregunta abierta por SMS (por qué no pudo), resumen de lo importante, invitación al próximo webinar, una llamada, horarios reales y un cierre. ~16 días. Se pausa si responde o agenda; si asiste a otro webinar pasa al plan de asistentes.",
+        trigger: "MANUAL",
+        isActive: true,
+        steps: {
+          create: [
+            {
+              order: 0, type: "SMS", delay: 1,
+              content: "Hola {first_name}, soy Catherine. Te extranamos en el webinar. Se te complico el horario o te surgio algo? Dime y te aviso del proximo en un horario que te funcione.",
+            },
+            {
+              order: 1, type: "EMAIL", delay: 1,
+              subject: "{first_name}, lo más importante del webinar en 2 minutos",
+              content: webinarShell(`<p>Hola {first_name},</p>
+<p>Sé que no pudiste entrar, así que te resumo lo que más le sirvió a la gente:</p>
+<ul style="padding-left:18px;">
+<li style="margin-bottom:8px;">Se puede comprar en Miami <strong>sin vivir en Estados Unidos</strong>, y todo el proceso se puede hacer a distancia.</li>
+<li style="margin-bottom:8px;">En preconstrucción <strong>se paga por etapas</strong>, no todo de una vez.</li>
+<li style="margin-bottom:8px;">Lo que define una buena compra es el plan: <strong>presupuesto, forma de pago y objetivo</strong>, antes de elegir el apartamento.</li>
+</ul>
+<p>Lo mejor es verlo en vivo y hacer tus preguntas al final. Te dejo el enlace del próximo:</p>
+${webinarBtn("Reservar mi lugar en el próximo webinar", "{next_webinar_url}")}
+<p style="color:#6b7280;font-size:13px;">¿Prefieres ir directo a tu caso? <a href="{calendly_url}" style="color:#0369a1;">Agenda 20 minutos conmigo</a>.</p>`),
+            },
+            {
+              order: 2, type: "SMS", delay: 2,
+              content: "{first_name}, ya esta abierto el proximo webinar en vivo. Te guardo el lugar? Te registras en 30 segundos: {next_webinar_url}",
+            },
+            {
+              order: 3, type: "TASK", delay: 1, taskType: "CALL",
+              taskTitle: "📞 Llamar a {first_name} — se inscribió al webinar pero no entró",
+              content: "Se inscribió al webinar y no entró. Llamada corta: ¿sigue interesado?, ¿qué busca?, ¿cuándo piensa comprar? Invitar al próximo webinar o agendar 20 minutos.",
+            },
+            {
+              order: 4, type: "SMS", delay: 3,
+              content: "{first_name}, si prefieres no esperar al proximo webinar, lo vemos tu y yo en 20 min. {time_options}",
+            },
+            {
+              order: 5, type: "EMAIL", delay: 4,
+              subject: "Última invitación, {first_name}",
+              content: webinarShell(`<p>Hola {first_name},</p>
+<p>Te inscribiste al webinar porque algo te interesó de comprar en Miami. No quiero insistir de más, así que esta es la última invitación:</p>
+${webinarBtn("Entrar al próximo webinar en vivo", "{next_webinar_url}")}
+<p>Y si ya no es el momento, respóndeme <strong>"más adelante"</strong> y te escribo en unos meses. Así no te lleno el correo.</p>`),
+            },
+          ],
+        },
+      },
+    })
+    console.log(`[db-migrate] Created "${WEBINAR_NOSHOW_PLAN}"`)
+  }
+}
+
 async function main() {
   const db = new PrismaClient()
   for (const sql of STMTS) {
@@ -1934,6 +2083,7 @@ async function main() {
   await startStuckEnrollments(db).catch(e => console.warn("[db-migrate] stuck enrollments skip:", e.message))
   await seedDomusPlan(db).catch(e => console.warn("[db-migrate] Domus plan skip:", e.message))
   await seedParksidePlan(db).catch(e => console.warn("[db-migrate] Parkside plan skip:", e.message))
+  await seedWebinarPlans(db).catch(e => console.warn("[db-migrate] Webinar plans skip:", e.message))
   await disableAvatarVideosOnce(db).catch(e => console.warn("[db-migrate] avatar videos skip:", e.message))
   await seedSocialVideoAvatar(db).catch(e => console.warn("[db-migrate] social video avatar skip:", e.message))
   await dedupPipelineLeads(db).catch(e => console.warn("[db-migrate] dedup pipeline leads skip:", e.message))

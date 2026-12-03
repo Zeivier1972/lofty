@@ -9,6 +9,38 @@ import { createMeeting, zoomConfigured } from "@/lib/zoom"
 import { ATTENDED_PCT_THRESHOLD, replayWatchUrl } from "@/lib/webinar"
 import { ensureWeeklyWebinars } from "@/lib/webinar-recurrence"
 import { whenFor } from "@/lib/appointment-message"
+import { enrollContactInPlanByName } from "@/lib/lead-ingest"
+
+/** Smart plans a webinar registrant moves into once the follow-up has gone out. */
+const WEBINAR_ATTENDED_PLAN = "Webinar — Asistió"
+const WEBINAR_NOSHOW_PLAN = "Webinar — No asistió"
+
+/**
+ * Attended (any part) → the call-focused plan; it replaces a no-show plan
+ * still running from an earlier week. No-show → the re-engagement plan,
+ * unless they are already in either webinar plan (an attendee who misses
+ * the following week keeps their call-focused plan).
+ */
+async function enrollAfterWebinar(contactId: string, attended: boolean) {
+  const active = await prisma.smartPlanEnrollment.findMany({
+    where: { contactId, status: "ACTIVE", plan: { name: { startsWith: "Webinar — " } } },
+    select: { id: true, plan: { select: { name: true } } },
+  })
+  if (attended) {
+    const noShow = active.filter(a => a.plan.name.startsWith(WEBINAR_NOSHOW_PLAN)).map(a => a.id)
+    if (noShow.length) {
+      await prisma.smartPlanEnrollment.updateMany({
+        where: { id: { in: noShow } },
+        data: { status: "COMPLETED", completedAt: new Date() },
+      })
+    }
+    if (!active.some(a => a.plan.name.startsWith(WEBINAR_ATTENDED_PLAN))) {
+      await enrollContactInPlanByName(contactId, WEBINAR_ATTENDED_PLAN)
+    }
+  } else if (!active.length) {
+    await enrollContactInPlanByName(contactId, WEBINAR_NOSHOW_PLAN)
+  }
+}
 
 /**
  * The webinar reminder sequence, and the follow-up that is the actual point.
@@ -324,6 +356,12 @@ export async function GET(req: Request) {
           data: { lastStage: "FOLLOWUP", replaySentAt: w.replayUrl ? new Date() : null },
         })
         sent.FOLLOWUP++
+        // Hand the person to the right follow-up plan, so the conversation
+        // doesn't end with this one message.
+        if (r.contactId) {
+          await enrollAfterWebinar(r.contactId, r.attended)
+            .catch(e => notes.push(`✗ webinar plan ${r.contactId}: ${e.message}`))
+        }
       }
     }
   }
