@@ -125,8 +125,24 @@ export async function GET(req: Request) {
       continue
     }
 
+    // {next_webinar_url}: the fixed link of the series this person last
+    // registered for. It always lands on the next live session (or the latest
+    // recording), so a message sent days later never points at a past date.
+    let nextWebinarUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"}/book`
+    if (steps.some(st => /\{next_webinar_url\}/i.test(`${st.content || ""} ${st.subject || ""}`))) {
+      const reg = await prisma.webinarRegistration.findFirst({
+        where: { contactId: contact.id },
+        orderBy: { webinar: { startsAt: "desc" } },
+        select: { webinar: { select: { series: true, slug: true } } },
+      }).catch(() => null)
+      const base = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
+      if (reg?.webinar.series) nextWebinarUrl = `${base}/webinar/serie/${encodeURIComponent(reg.webinar.series)}`
+      else if (reg?.webinar.slug) nextWebinarUrl = `${base}/webinar/${reg.webinar.slug}`
+    }
+
     const fill = (text: string) =>
       text
+        .replace(/\{next_webinar_url\}/gi, nextWebinarUrl)
         .replace(/\{first_name\}/gi, contact.firstName)
         .replace(/\{last_name\}/gi, contact.lastName || "")
         .replace(/\{calendly_url\}/gi, calendlyUrl)
