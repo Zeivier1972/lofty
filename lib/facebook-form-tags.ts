@@ -50,13 +50,14 @@ export const formNameTag = (name?: string | null) =>
 
 /**
  * Campaign/ad name → project tag. One form can serve several campaigns
- * ("Proyectos 1 - Leads" runs both Parkside and House of Wellness), so the
+ * ("Proyectos 1 - Leads" runs Parkside, House of Wellness and Domus), so the
  * campaign decides the project; the form's own default only applies when no
  * campaign/ad name points at a project.
  */
 const PROJECT_TAGS: { match: RegExp; tag: string }[] = [
   { match: /\bpark\s?side\b/i, tag: "Parkside" },
   { match: /\bhouse\s*(of\s*)?wellness\b|\bwellness\b/i, tag: "House of Wellness" },
+  { match: /\bdomus\b/i, tag: "Domus" },
 ]
 
 export function tagsForFormLead(formId?: string | null, names: (string | null | undefined)[] = []): string[] {
