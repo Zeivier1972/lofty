@@ -2066,6 +2066,53 @@ ${webinarBtn("Entrar al próximo webinar en vivo", "{next_webinar_url}")}
   }
 }
 
+
+// One-time: people who registered for a PAST webinar, never came in, and are in
+// no plan right now go into the no-show plan (the plans didn't exist when their
+// webinar ended). Attendees and anyone already in a plan are left alone, so no
+// one gets two sequences at once. Starts are staggered so the first texts
+// don't all go out in the same minute.
+async function backfillWebinarNoShowsOnce(db) {
+  const MARKER = "migration_webinar_noshow_backfill"
+  if (await db.setting.findUnique({ where: { key: MARKER } })) return
+  const plan = await db.smartPlan.findFirst({ where: { name: WEBINAR_NOSHOW_PLAN, isActive: true }, select: { id: true } })
+  if (!plan) return // plans not seeded yet; try again on the next deploy
+
+  const now = new Date()
+  const regs = await db.webinarRegistration.findMany({
+    where: { contactId: { not: null }, webinar: { startsAt: { lt: new Date(now.getTime() - 24 * 3600000) }, status: { not: "CANCELLED" } } },
+    select: { contactId: true, attended: true, webinar: { select: { startsAt: true } } },
+  })
+  // Per person: did they EVER attend? Do they have a webinar still to come?
+  const byContact = new Map()
+  for (const r of regs) {
+    const c = byContact.get(r.contactId) || { attended: false }
+    if (r.attended) c.attended = true
+    byContact.set(r.contactId, c)
+  }
+  const upcoming = new Set((await db.webinarRegistration.findMany({
+    where: { contactId: { not: null }, webinar: { startsAt: { gte: now }, status: { not: "CANCELLED" } } },
+    select: { contactId: true },
+  })).map(r => r.contactId))
+
+  let enrolled = 0, skippedAttended = 0, skippedInPlan = 0, skippedOther = 0
+  for (const [contactId, info] of byContact) {
+    if (info.attended) { skippedAttended++; continue }
+    if (upcoming.has(contactId)) { skippedOther++; continue }
+    const contact = await db.contact.findUnique({ where: { id: contactId }, select: { isArchived: true, doNotText: true, doNotEmail: true } })
+    if (!contact || contact.isArchived || (contact.doNotText && contact.doNotEmail)) { skippedOther++; continue }
+    const active = await db.smartPlanEnrollment.findFirst({ where: { contactId, status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true } })
+    if (active) { skippedInPlan++; continue }
+    await db.smartPlanEnrollment.create({
+      data: { contactId, planId: plan.id, status: "ACTIVE", currentStep: 0, nextStepAt: new Date(now.getTime() + (30 + enrolled * 3) * 60000) },
+    })
+    enrolled++
+  }
+  const summary = `enrolled=${enrolled} attended=${skippedAttended} inPlan=${skippedInPlan} other=${skippedOther}`
+  await db.setting.create({ data: { key: MARKER, value: summary } })
+  console.log(`[db-migrate] webinar no-show backfill: ${summary}`)
+}
+
 async function main() {
   const db = new PrismaClient()
   for (const sql of STMTS) {
@@ -2084,6 +2131,7 @@ async function main() {
   await seedDomusPlan(db).catch(e => console.warn("[db-migrate] Domus plan skip:", e.message))
   await seedParksidePlan(db).catch(e => console.warn("[db-migrate] Parkside plan skip:", e.message))
   await seedWebinarPlans(db).catch(e => console.warn("[db-migrate] Webinar plans skip:", e.message))
+  await backfillWebinarNoShowsOnce(db).catch(e => console.warn("[db-migrate] webinar no-show backfill skip:", e.message))
   await disableAvatarVideosOnce(db).catch(e => console.warn("[db-migrate] avatar videos skip:", e.message))
   await seedSocialVideoAvatar(db).catch(e => console.warn("[db-migrate] social video avatar skip:", e.message))
   await dedupPipelineLeads(db).catch(e => console.warn("[db-migrate] dedup pipeline leads skip:", e.message))
