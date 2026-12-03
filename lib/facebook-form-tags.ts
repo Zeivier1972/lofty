@@ -8,7 +8,11 @@
  * "Parkside" gets the Parkside tag (the Parkside smart plan's trigger).
  */
 
-/** Form id → tags. Add a row when a new form should feed a specific plan. */
+/**
+ * Form id → DEFAULT tags, used only when the lead's campaign/ad name doesn't
+ * name a project (see PROJECT_TAGS). Add a row when a new form should feed a
+ * specific plan.
+ */
 const FORM_TAGS: Record<string, string[]> = {
   // "Proyectos 1 - Leads" (created 2026-11-23) — Parkside campaign.
   "994892339879659": ["Parkside"],
@@ -28,15 +32,49 @@ const FORM_NAME_TAGS: { match: RegExp; tag: string }[] = [
  * "Parkside", they don't replace the generic "Compradores de Primera Vez" plan.
  */
 const LABEL_TAGS = new Set(FORM_NAME_TAGS.map(r => r.tag.toLowerCase()))
-export const isLabelTag = (t: string) => LABEL_TAGS.has(t.trim().toLowerCase())
+export const isLabelTag = (t: string) =>
+  LABEL_TAGS.has(t.trim().toLowerCase()) || /^campa(ñ|n)a:/i.test(t.trim())
+
+/**
+ * "Campaña: <Facebook campaign name>" — tells apart leads from different
+ * campaigns that share the same form. A label tag: it never changes the plan.
+ */
+export const campaignLabelTag = (campaignName?: string | null) => {
+  const n = (campaignName || "").replace(/\s+/g, " ").trim()
+  return n ? `Campaña: ${n.slice(0, 80)}` : null
+}
 
 /** The label tag a form name maps to, if any. */
 export const formNameTag = (name?: string | null) =>
   (name && FORM_NAME_TAGS.find(r => r.match.test(name))?.tag) || null
 
+/**
+ * Campaign/ad name → project tag. One form can serve several campaigns
+ * ("Proyectos 1 - Leads" runs both Parkside and House of Wellness), so the
+ * campaign decides the project; the form's own default only applies when no
+ * campaign/ad name points at a project.
+ */
+const PROJECT_TAGS: { match: RegExp; tag: string }[] = [
+  { match: /\bpark\s?side\b/i, tag: "Parkside" },
+  { match: /\bhouse\s*(of\s*)?wellness\b|\bwellness\b/i, tag: "House of Wellness" },
+]
+
 export function tagsForFormLead(formId?: string | null, names: (string | null | undefined)[] = []): string[] {
-  const tags = new Set<string>(formId ? FORM_TAGS[String(formId)] ?? [] : [])
-  if (names.some(n => n && /\bpark\s?side\b/i.test(n))) tags.add("Parkside")
+  const tags = new Set<string>()
+  for (const r of PROJECT_TAGS) if (names.some(n => n && r.match.test(n))) tags.add(r.tag)
+  // No campaign named a project → fall back to the form's default (if any).
+  if (!tags.size && formId) for (const t of FORM_TAGS[String(formId)] ?? []) tags.add(t)
   for (const n of names) { const t = formNameTag(n); if (t) tags.add(t) }
   return Array.from(tags)
+}
+
+/**
+ * Form-default tags a lead should NOT have, because its campaign names a
+ * different project (e.g. a House of Wellness lead on the Parkside form got
+ * "Parkside" before campaigns were read). Used by Importar to repair them.
+ */
+export function misappliedFormTags(formId?: string | null, names: (string | null | undefined)[] = []): string[] {
+  if (!formId) return []
+  const keep = new Set(tagsForFormLead(formId, names))
+  return (FORM_TAGS[String(formId)] ?? []).filter(t => !keep.has(t))
 }

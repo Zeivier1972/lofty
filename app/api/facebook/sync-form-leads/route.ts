@@ -3,8 +3,8 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { ingestLead } from "@/lib/lead-ingest"
-import { tagsForFormLead, formNameTag, isLabelTag } from "@/lib/facebook-form-tags"
-import { normalizeLeadFields, pageToken } from "@/lib/facebook"
+import { tagsForFormLead, formNameTag, isLabelTag, campaignLabelTag, misappliedFormTags } from "@/lib/facebook-form-tags"
+import { normalizeLeadFields, pageToken, getAdInfo, describeLeadAd } from "@/lib/facebook"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { prisma } from "@/lib/prisma"
 
@@ -41,17 +41,29 @@ export async function POST(req: Request) {
   let imported = 0
   let skipped = 0
   let repaired = 0
+  let retagged = 0
+  let withCampaign = 0
   let cursor: string | null = null
 
+  // Ask for each lead's campaign/ad set/ad too (to tell apart campaigns that
+  // share this form); if Facebook refuses those fields, fall back to the basics.
+  let withAdFields = true
   // Paginate through all leads in the form
   do {
     const url = new URL(`${GRAPH}/${formId}/leads`)
     url.searchParams.set("access_token", tok)
-    url.searchParams.set("fields", "field_data,created_time")
+    url.searchParams.set("fields", withAdFields
+      ? "field_data,created_time,ad_id,ad_name,adset_name,campaign_name,platform"
+      : "field_data,created_time")
     url.searchParams.set("limit", "100")
     if (cursor) url.searchParams.set("after", cursor)
 
-    const res = await fetch(url.toString())
+    let res = await fetch(url.toString())
+    if (!res.ok && withAdFields) {
+      withAdFields = false
+      url.searchParams.set("fields", "field_data,created_time")
+      res = await fetch(url.toString())
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
       console.error("[sync-form-leads] FB API error:", res.status, JSON.stringify(err))
@@ -76,6 +88,13 @@ export async function POST(req: Request) {
 
       if (!firstName && !email && !phone) { skipped++; continue }
 
+      // Which campaign/ad set/ad this lead came from (lead fields, else the ad).
+      const adInfo = lead.campaign_name || !lead.ad_id
+        ? { campaignName: lead.campaign_name, adsetName: lead.adset_name, adName: lead.ad_name, platform: lead.platform }
+        : await getAdInfo(String(lead.ad_id))
+      const campaignName: string | undefined = adInfo.campaignName || undefined
+      if (campaignName) withCampaign++
+
       // Extract any UTM / hidden tag fields from the form submission
       const utmCampaign = fields["utm_campaign"] || undefined
       const autoTagsFor = (_l: any): string[] => {
@@ -86,7 +105,9 @@ export async function POST(req: Request) {
         // Always tag with formName so campaign-triggered smart plans can fire
         // (unless the form has a label tag of its own, e.g. "Local Miami").
         if (formName && !formNameTag(formName)) t.push(formName)
-        for (const x of tagsForFormLead(formId, [formName, utmCampaign])) if (!t.includes(x)) t.push(x)
+        for (const x of tagsForFormLead(formId, [formName, utmCampaign, campaignName, adInfo.adName])) if (!t.includes(x)) t.push(x)
+        const campTag = campaignLabelTag(campaignName)
+        if (campTag && !t.includes(campTag)) t.push(campTag)
         return t
       }
       const autoTags = autoTagsFor(lead)
@@ -110,6 +131,21 @@ export async function POST(req: Request) {
           repaired++
           console.log(`[sync-form-leads] repaired ${existing.id}: ${Object.keys(fix).join(", ")}`)
         }
+        // The form's default project tag was wrong for this campaign (e.g. a
+        // House of Wellness lead tagged "Parkside"): take that tag off and
+        // stop the plan it started.
+        for (const wrong of misappliedFormTags(formId, [formName, utmCampaign, campaignName, adInfo.adName])) {
+          const tag = await prisma.tag.findUnique({ where: { name: wrong } })
+          if (!tag) continue
+          const removed = await prisma.contactTag.deleteMany({ where: { contactId: existing.id, tagId: tag.id } })
+          await prisma.smartPlanEnrollment.deleteMany({
+            where: { contactId: existing.id, status: "ACTIVE", plan: { trigger: `CONTACT_TAGGED:${tag.id}` } },
+          }).catch(() => {})
+          if (removed.count) {
+            retagged++
+            console.log(`[sync-form-leads] ${existing.id}: removed "${wrong}" (campaign: ${campaignName})`)
+          }
+        }
         if (autoTagsFor(lead).length) {
           // Campaign tags bring their own plan; label-only tags keep the generic one.
           if (autoTagsFor(lead).some(t => !isLabelTag(t))) await prisma.smartPlanEnrollment.deleteMany({
@@ -129,7 +165,8 @@ export async function POST(req: Request) {
           email,
           phone,
           source: "FACEBOOK",
-          campaign: formName || undefined,
+          campaign: campaignName || formName || undefined,
+          notes: describeLeadAd(adInfo) || undefined,
           facebookLeadId: lead.id,
           smsConsent: !!phone,
           tags: autoTags.length > 0 ? autoTags : undefined,
@@ -144,5 +181,5 @@ export async function POST(req: Request) {
     }
   } while (cursor)
 
-  return NextResponse.json({ imported, skipped, repaired })
+  return NextResponse.json({ imported, skipped, repaired, retagged, withCampaign })
 }
