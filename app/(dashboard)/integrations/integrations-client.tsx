@@ -59,7 +59,14 @@ export default function IntegrationsClient() {
       if (!res.ok) {
         toast({ title: "Error", description: data.error || "No se pudo importar", variant: "destructive" })
       } else {
-        toast({ title: `✅ ${data.imported} leads importados`, description: `${data.skipped} ya existían en el CRM` })
+        toast({
+          title: `✅ ${data.imported} leads importados`,
+          description: [
+            `${data.skipped} ya existían en el CRM`,
+            `${data.withCampaign ?? 0} con campaña identificada`,
+            data.retagged ? `${data.retagged} corregidos de proyecto` : "",
+          ].filter(Boolean).join(" · "),
+        })
       }
     } catch {
       toast({ title: "Error de conexión", variant: "destructive" })
