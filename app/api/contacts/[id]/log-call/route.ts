@@ -3,10 +3,15 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { handleCallOutcome } from "@/lib/lead-flow"
+import { auth } from "@/lib/auth"
 
 // POST: log a manual call made by Catherine and trigger lead-flow
 // body: { outcome: "connected"|"voicemail"|"no_answer", note?: string, callerName?: string }
 export async function POST(req: Request, { params }: { params: { id: string } }) {
+  // Logged-in users only: a call log moves the lead through the pipeline and
+  // starts Sofía's follow-up, so an anonymous request must not be able to.
+  const session = await auth()
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   try {
     const { outcome, note, callerName = "Catherine" } = await req.json()
     const contactId = params.id
@@ -24,6 +29,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         title: `Llamada (${callerName})`,
         description: note || `Llamada manual — ${outcome}`,
         contactId,
+        userId: (session.user?.id as string) || null,
       },
     })
 

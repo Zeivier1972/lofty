@@ -2,7 +2,7 @@ import { randomUUID } from "crypto"
 import { prisma } from "@/lib/prisma"
 import { ingestLead } from "@/lib/lead-ingest"
 import { handleLeadEngaged } from "@/lib/lead-flow"
-import { watchedPercent } from "@/lib/zoom"
+import { watchedPercent, getMeetingParticipants } from "@/lib/zoom"
 import type { CapiBrowserSignals } from "@/lib/facebook"
 import { sendEmail } from "@/lib/email"
 import { sendSMS, toE164 } from "@/lib/sms"
@@ -172,7 +172,7 @@ async function sendConfirmation(
 ): Promise<boolean> {
   const first = (to.firstName || "").split(" ")[0]
   const pageUrl = `${BASE}/webinar/${w.slug}`
-  const joinUrl = w.zoomJoinUrl || pageUrl
+  const joinUrl = w.zoomJoinUrl ? personalJoinUrl(to.watchToken, w.zoomJoinUrl) : pageUrl
 
   const local = whenIn(w.startsAt, w.timezone)
   // Second line: the guest's own time when their phone says where they are;
@@ -331,8 +331,8 @@ export async function registerForWebinar(input: RegisterInput): Promise<Register
  * Only the first join is stamped: people drop and rejoin, and overwriting
  * firstJoinedAt on the second one loses when they actually arrived.
  */
-export async function recordJoin(opts: { zoomMeetingId: string; email: string | null; at: Date }): Promise<boolean> {
-  const reg = await findRegistration(opts.zoomMeetingId, opts.email)
+export async function recordJoin(opts: { zoomMeetingId: string; email: string | null; name?: string | null; at: Date }): Promise<boolean> {
+  const reg = await findRegistration(opts.zoomMeetingId, opts.email, opts.name)
   if (!reg) return false
   await prisma.webinarRegistration.update({
     where: { id: reg.id },
@@ -352,8 +352,8 @@ export async function recordJoin(opts: { zoomMeetingId: string; email: string | 
  * webinar's own start, so arriving early and sitting in the room does not
  * inflate it.
  */
-export async function recordLeave(opts: { zoomMeetingId: string; email: string | null; at: Date }): Promise<boolean> {
-  const reg = await findRegistration(opts.zoomMeetingId, opts.email)
+export async function recordLeave(opts: { zoomMeetingId: string; email: string | null; name?: string | null; at: Date }): Promise<boolean> {
+  const reg = await findRegistration(opts.zoomMeetingId, opts.email, opts.name)
   if (!reg) return false
 
   const segmentStart = Math.max(
@@ -568,18 +568,113 @@ export async function handleReplayEngagement(registrationId: string): Promise<bo
  * they registered with, cannot be matched and is counted by the report
  * backfill instead; returning null here is a normal outcome, not an error.
  */
-async function findRegistration(zoomMeetingId: string, email: string | null) {
-  if (!email) return null
-  return prisma.webinarRegistration.findFirst({
-    where: {
-      email: normalizeEmail(email),
-      webinar: { zoomMeetingId },
-    },
-    select: {
-      id: true,
-      firstJoinedAt: true,
-      secondsAttended: true,
-      webinar: { select: { startsAt: true, durationMins: true } },
-    },
+async function findRegistration(zoomMeetingId: string, email: string | null, name?: string | null) {
+  const select = {
+    id: true,
+    firstJoinedAt: true,
+    secondsAttended: true,
+    webinar: { select: { startsAt: true, durationMins: true } },
+  } as const
+  if (email) {
+    const byEmail = await prisma.webinarRegistration.findFirst({
+      where: { email: normalizeEmail(email), webinar: { zoomMeetingId } },
+      select,
+    })
+    if (byEmail) return byEmail
+  }
+  // Guests who are not signed in to Zoom arrive with no email at all — that is
+  // most of this audience. The personal join link pre-fills their registered
+  // name, so match on that, but only when exactly one registration fits.
+  const key = nameKey(name)
+  if (!key) return null
+  const regs = await prisma.webinarRegistration.findMany({
+    where: { webinar: { zoomMeetingId } },
+    select: { ...select, firstName: true, lastName: true },
   })
+  const hits = regs.filter(r => nameKey(`${r.firstName || ""} ${r.lastName || ""}`) === key)
+  return hits.length === 1 ? hits[0] : null
+}
+
+/** Lower-case, accent-free, single-spaced; drops a "(…)" suffix Zoom users add. */
+export function nameKey(raw: string | null | undefined): string {
+  const t = (raw || "")
+    .replace(/\(.*?\)/g, " ")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9ñ ]/g, " ").replace(/\s+/g, " ").trim()
+  // A first name alone ("maria") is too common to identify anyone.
+  return t.includes(" ") ? t : ""
+}
+
+/**
+ * Personal join link: goes through the CRM, which opens Zoom with the person's
+ * registered name already filled in. That name is what lets attendance be
+ * matched for guests who are not signed in to Zoom (Zoom sends no email then).
+ */
+export function personalJoinUrl(watchToken: string | null | undefined, fallback: string): string {
+  return watchToken ? `${BASE}/webinar/entrar/${encodeURIComponent(watchToken)}` : fallback
+}
+
+/** Zoom join URL with the display name pre-filled (`uname`). */
+export function zoomJoinWithName(zoomJoinUrl: string, name: string): string {
+  try {
+    const u = new URL(zoomJoinUrl)
+    if (name.trim()) u.searchParams.set("uname", name.trim().slice(0, 60))
+    return u.toString()
+  } catch {
+    return zoomJoinUrl
+  }
+}
+
+/**
+ * After a session: pull Zoom's participant report and credit anyone the live
+ * webhooks could not match (no email, or a delivery lost in a deploy). Only
+ * ever raises attendance, never lowers it. Returns the contacts that went from
+ * "no-show" to "attended", so the caller can fix their follow-up.
+ */
+export async function reconcileAttendance(w: { id: string; zoomMeetingId: string | null; startsAt: Date; durationMins: number }): Promise<{ participants: number; matched: number; newlyAttended: string[] }> {
+  const out = { participants: 0, matched: 0, newlyAttended: [] as string[] }
+  if (!w.zoomMeetingId) return out
+  const parts = await getMeetingParticipants(w.zoomMeetingId)
+  out.participants = parts.length
+  if (!parts.length) return out
+
+  const regs = await prisma.webinarRegistration.findMany({
+    where: { webinarId: w.id },
+    select: { id: true, email: true, firstName: true, lastName: true, contactId: true, attended: true, secondsAttended: true, firstJoinedAt: true },
+  })
+  const byEmail = new Map(regs.map(r => [normalizeEmail(r.email), r]))
+  const byName = new Map<string, typeof regs[number] | null>()
+  for (const r of regs) {
+    const k = nameKey(`${r.firstName || ""} ${r.lastName || ""}`)
+    if (k) byName.set(k, byName.has(k) ? null : r) // null = ambiguous
+  }
+
+  const agg = new Map<string, { reg: typeof regs[number]; seconds: number; firstJoin: Date | null; lastLeave: Date | null }>()
+  for (const p of parts) {
+    const reg = (p.email && byEmail.get(normalizeEmail(p.email))) || byName.get(nameKey(p.name)) || null
+    if (!reg) continue
+    const a = agg.get(reg.id) || { reg, seconds: 0, firstJoin: null as Date | null, lastLeave: null as Date | null }
+    a.seconds += p.seconds
+    if (p.joinedAt && (!a.firstJoin || p.joinedAt < a.firstJoin)) a.firstJoin = p.joinedAt
+    if (p.leftAt && (!a.lastLeave || p.leftAt > a.lastLeave)) a.lastLeave = p.leftAt
+    agg.set(reg.id, a)
+  }
+
+  for (const { reg, seconds, firstJoin, lastLeave } of Array.from(agg.values())) {
+    out.matched++
+    if (reg.attended && reg.secondsAttended >= seconds) continue
+    const total = Math.max(reg.secondsAttended, seconds)
+    await prisma.webinarRegistration.update({
+      where: { id: reg.id },
+      data: {
+        attended: true,
+        secondsAttended: total,
+        watchedPct: watchedPercent(total, w.durationMins),
+        ...(!reg.firstJoinedAt && firstJoin ? { firstJoinedAt: firstJoin } : {}),
+        ...(lastLeave ? { lastLeftAt: lastLeave } : {}),
+      },
+    })
+    if (!reg.attended && reg.contactId) out.newlyAttended.push(reg.contactId)
+  }
+  return out
 }
