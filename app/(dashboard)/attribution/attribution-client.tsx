@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { Fragment, useCallback, useEffect, useState } from "react"
 import { TrendingUp, Loader2, Users, CalendarCheck, Trophy, DollarSign } from "lucide-react"
 
 type Row = {
@@ -18,7 +18,20 @@ type Row = {
   leadToApptPct: number
   leadToClosedPct: number
 }
+type AdRow = {
+  key: string
+  display: string
+  kind: "campaign" | "project" | "untagged"
+  leads: number
+  replied: number
+  appointments: number
+  clients: number
+  repliedPct: number
+  apptPct: number
+  clientPct: number
+}
 type Data = {
+  adCampaigns?: AdRow[]
   sources: Row[]
   campaigns: Row[]
   totals: { leads: number; appointments: number; closed: number; revenue: number; spend: number }
@@ -33,6 +46,73 @@ const RANGES = [
 
 const money = (n: number) => "$" + Math.round(n || 0).toLocaleString()
 const pct = (n: number) => `${Math.round((n || 0) * 100)}%`
+
+const KIND_LABEL: Record<AdRow["kind"], string> = {
+  campaign: "Campañas de anuncios",
+  project: "Por proyecto",
+  untagged: "Otros",
+}
+
+// "Qué campaña trae clientes" — the simple, at-a-glance view: for every ad
+// campaign, how many leads it brought and how far they got.
+function CampaignResults({ rows }: { rows: AdRow[] }) {
+  const best = rows.filter(r => r.kind === "campaign" && r.leads >= 5).sort((a, b) => b.apptPct - a.apptPct)[0]
+  const cell = (n: number, p: number, strong = false) => (
+    <>
+      <span className={strong ? "font-semibold text-emerald-700" : "text-gray-800"}>{n}</span>{" "}
+      <span className="text-[11px] text-gray-400">{pct(p)}</span>
+    </>
+  )
+  return (
+    <div className="bg-white rounded-xl border border-gray-100 overflow-hidden mb-5">
+      <div className="px-4 py-3 border-b border-gray-100">
+        <h2 className="text-base font-bold text-gray-900">¿Qué campaña te trae clientes?</h2>
+        <p className="text-xs text-gray-500">
+          Leads de cada anuncio de Facebook/Instagram y hasta dónde llegaron. El % es sobre los leads de esa fila.
+          {best && <> Mejor tasa de citas: <span className="font-semibold text-gray-700">{best.display}</span> ({pct(best.apptPct)}).</>}
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm min-w-[520px]">
+          <thead>
+            <tr className="text-[11px] uppercase tracking-wide text-gray-400 bg-gray-50">
+              <th className="text-left font-semibold px-4 py-2">Campaña</th>
+              <th className="text-right font-semibold px-3 py-2">Leads</th>
+              <th className="text-right font-semibold px-3 py-2">Respondieron</th>
+              <th className="text-right font-semibold px-3 py-2">Citas</th>
+              <th className="text-right font-semibold px-3 py-2">Clientes</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {rows.map((r, i) => (
+              <Fragment key={r.key}>
+                {(i === 0 || rows[i - 1].kind !== r.kind) && (
+                  <tr key={`h-${r.kind}`} className="bg-gray-50/60">
+                    <td colSpan={5} className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{KIND_LABEL[r.kind]}</td>
+                  </tr>
+                )}
+                <tr className="hover:bg-gray-50">
+                  <td className="px-4 py-2.5 font-medium text-gray-900 max-w-[260px] truncate" title={r.display}>{r.display}</td>
+                  <td className="px-3 py-2.5 text-right font-semibold text-gray-900">{r.leads}</td>
+                  <td className="px-3 py-2.5 text-right">{cell(r.replied, r.repliedPct)}</td>
+                  <td className="px-3 py-2.5 text-right">{cell(r.appointments, r.apptPct)}</td>
+                  <td className="px-3 py-2.5 text-right">{cell(r.clients, r.clientPct, true)}</td>
+                </tr>
+              </Fragment>
+            ))}
+            {rows.length === 0 && (
+              <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">Todavía no hay leads con campaña en este período.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="px-4 py-2 text-[11px] text-gray-400 border-t border-gray-100">
+        Respondieron = escribieron por SMS, WhatsApp, Messenger o email · Citas = tienen al menos una cita · Clientes = bajo contrato o cerrados.
+        Un lead puede aparecer en su campaña y en su proyecto.
+      </p>
+    </div>
+  )
+}
 
 function Table({ title, rows, onSaveSpend }: { title: string; rows: Row[]; onSaveSpend: (label: string, amount: number) => void }) {
   return (
@@ -156,6 +236,8 @@ export default function AttributionClient() {
           ))}
         </div>
       </div>
+
+      {data && <CampaignResults rows={data.adCampaigns || []} />}
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">

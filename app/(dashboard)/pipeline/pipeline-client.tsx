@@ -20,6 +20,10 @@ import { cn, formatCurrency, formatDate, getInitials } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import HelpPanel from "@/components/help-panel"
 
+// Estimated commission shown on cards and column totals. A rough guide for
+// "where is money stuck", not accounting — set NEXT_PUBLIC_PIPELINE_COMMISSION_PCT to change.
+const COMMISSION_PCT = Number(process.env.NEXT_PUBLIC_PIPELINE_COMMISSION_PCT) || 3
+
 interface PipelineClientProps {
   pipeline: any
   allPipelines: any[]
@@ -657,7 +661,7 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
             </Button>
           </div>
           <p className="text-gray-500 text-sm mt-0.5">
-            {totalLeads} leads · {formatCurrency(totalValue)} total value
+            {totalLeads} leads · {formatCurrency(totalValue)} en negocios · ≈ {formatCurrency(totalValue * COMMISSION_PCT / 100)} en comisiones
           </p>
         </div>
         <div className="flex gap-2 items-center">
@@ -756,7 +760,7 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
               <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: stage.color }} />
               <div>
                 <p className="text-xs font-medium text-gray-700">{stage.name}</p>
-                <p className="text-xs text-gray-400">{stage.leads.length} leads · {formatCurrency(stageValue)}</p>
+                <p className="text-xs text-gray-400">{stage.leads.length} leads · {formatCurrency(stageValue)}{stageValue > 0 && <span className="text-green-700"> · ≈ {formatCurrency(stageValue * COMMISSION_PCT / 100)}</span>}</p>
               </div>
             </div>
           )
@@ -845,14 +849,14 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44">
                             <DropdownMenuItem asChild>
-                              <Link href={`/contacts/${lead.contact.id}`}>View Contact</Link>
+                              <Link href={`/contacts/${lead.contact.id}`}>Ver contacto</Link>
                             </DropdownMenuItem>
                             <DropdownMenuItem className="text-red-600" onClick={async () => {
-                              if (!confirm("Remove from pipeline?")) return
+                              if (!confirm("¿Quitar del pipeline?")) return
                               await fetch("/api/pipeline/leads/bulk", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [lead.id] }) })
                               setStages((prev: any[]) => prev.map((s: any) => ({ ...s, leads: s.leads.filter((l: any) => l.id !== lead.id) })))
-                              toast({ title: "Lead removed from pipeline" })
-                            }}>Remove from Pipeline</DropdownMenuItem>
+                              toast({ title: "Quitado del pipeline" })
+                            }}>Quitar del pipeline</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       )}
@@ -908,24 +912,29 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
                           )}
                           {lastSeen !== null && (
                             <span className={cn("flex items-center gap-1", lastSeen > 7 && "text-red-400 font-medium")}>
-                              <Flame className="w-3 h-3" />{lastSeen === 0 ? "Today" : `${lastSeen}d`}
+                              <Flame className="w-3 h-3" />{lastSeen === 0 ? "Hoy" : `${lastSeen}d`}
                             </span>
                           )}
                         </div>
                       ) : null
                     })()}
 
-                    {lead.value && (
-                      <div className="mt-2 flex items-center gap-1 text-sm font-semibold text-green-600">
-                        <DollarSign className="w-3.5 h-3.5" />
-                        {formatCurrency(lead.value)}
+                    {lead.value ? (
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1 text-sm font-semibold text-gray-800">
+                          <DollarSign className="w-3.5 h-3.5 text-gray-400" />
+                          {formatCurrency(lead.value)}
+                        </span>
+                        <span className="text-xs font-semibold text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title={`Comisión estimada al ${COMMISSION_PCT}%`}>
+                          ≈ {formatCurrency(lead.value * COMMISSION_PCT / 100)}
+                        </span>
                       </div>
-                    )}
+                    ) : null}
 
                     {lead.probability != null && (
                       <div className="mt-1.5">
                         <div className="flex items-center justify-between text-xs text-gray-400 mb-0.5">
-                          <span>Probability</span><span>{lead.probability}%</span>
+                          <span>Probabilidad</span><span>{lead.probability}%</span>
                         </div>
                         <div className="w-full bg-gray-100 rounded-full h-1">
                           <div className="h-1 rounded-full bg-lofty-500 transition-all" style={{ width: `${lead.probability}%` }} />

@@ -26,83 +26,71 @@ interface NavGroup {
   items: NavItem[]
 }
 
-// Items that always show at the top (no group)
+// Items that always show at the top (no group) — what a realtor uses every day
 const topItems: NavItem[] = [
   { href: "/hoy", icon: Phone, label: "Hoy" },
-  { href: "/inbox", icon: Inbox, label: "Bandeja" },
+  { href: "/inbox", icon: Inbox, label: "Mensajes" },
 ]
 
+// Kept short on purpose: 4 groups. Everything set up once and rarely touched
+// lives under "Más". Every route still exists; this only changes the menu.
 const navGroups: NavGroup[] = [
   {
-    label: "Leads & Contacts",
+    label: "Contactos",
     icon: Users,
     items: [
-      { href: "/contacts", icon: Users, label: "Contacts" },
-      // Pipeline kanban removed from the menu — stage management lives in
-      // Contacts. The /pipeline route still works; restore this line to bring
-      // the board back: { href: "/pipeline", icon: GitBranch, label: "Pipeline" },
-      { href: "/tasks", icon: CheckSquare, label: "Tasks" },
-      { href: "/calendar", icon: Calendar, label: "Calendar" },
+      { href: "/contacts", icon: Users, label: "Contactos" },
+      { href: "/tasks", icon: CheckSquare, label: "Tareas" },
+      { href: "/calendar", icon: Calendar, label: "Calendario" },
+      { href: "/dialer", icon: Phone, label: "Marcador" },
+    ],
+  },
+  {
+    label: "Negocios",
+    icon: GitBranch,
+    items: [
+      { href: "/pipeline", icon: GitBranch, label: "Pipeline" },
+      { href: "/transactions", icon: FileText, label: "Transacciones" },
+      { href: "/properties", icon: Home, label: "Propiedades" },
+      { href: "/pre-construction", icon: Building2, label: "Preconstrucción" },
+      { href: "/cma", icon: ClipboardList, label: "CMA" },
+      { href: "/open-house", icon: Key, label: "Open House" },
     ],
   },
   {
     label: "Marketing",
     icon: Megaphone,
     items: [
-      { href: "/campaigns", icon: Send, label: "Email Campaigns" },
-      { href: "/messages", icon: MessageSquare, label: "Plantillas y SMS masivos" },
-      { href: "/social", icon: Share2, label: "Social Media" },
-      { href: "/content-studio", icon: Wand2, label: "Content Studio" },
-      { href: "/webinars", icon: Video, label: "Webinars" },
-    ],
-  },
-  {
-    label: "AI & Automation",
-    icon: Bot,
-    items: [
-      { href: "/ai-agent", icon: Bot, label: "AI Agent (Sofía & Aria)" },
-      { href: "/sofia-zoom", icon: Video, label: "Sofía en Zoom" },
-      { href: "/dialer", icon: Phone, label: "Power Dialer" },
-      { href: "/investment-advisor", icon: TrendingUp, label: "Investment Advisor" },
       { href: "/smart-plans", icon: Zap, label: "Smart Plans" },
-      { href: "/property-alerts", icon: BellRing, label: "Property Alerts" },
-      { href: "/homeowner-agent", icon: UserCheck, label: "Homeowner Agent" },
-      { href: "/instagram-bot", icon: Instagram, label: "Instagram Bot" },
-      { href: "/facebook-bot", icon: Facebook, label: "Facebook Bot" },
+      { href: "/campaigns", icon: Send, label: "Campañas de email" },
+      { href: "/messages", icon: MessageSquare, label: "Plantillas y SMS masivos" },
+      { href: "/webinars", icon: Video, label: "Webinars" },
+      { href: "/social", icon: Share2, label: "Redes sociales" },
+      { href: "/content-studio", icon: Wand2, label: "Content Studio" },
+      { href: "/property-alerts", icon: BellRing, label: "Alertas de propiedades" },
+      { href: "/attribution", icon: TrendingUp, label: "Resultados por campaña" },
     ],
   },
   {
-    label: "Real Estate",
-    icon: Home,
+    label: "Más",
+    icon: Settings,
     items: [
-      { href: "/properties", icon: Home, label: "Properties" },
-      { href: "/pre-construction", icon: Building2, label: "Pre-Construction" },
-      { href: "/cma", icon: ClipboardList, label: "CMA Reports" },
-      { href: "/transactions", icon: FileText, label: "Transactions" },
-      { href: "/open-house", icon: Key, label: "Open House" },
-      { href: "/partners", icon: Landmark, label: "Loan Officers" },
-      { href: "/referrals", icon: Handshake, label: "Lead Referrals" },
-    ],
-  },
-  {
-    label: "Website & Portal",
-    icon: Globe,
-    items: [
-      { href: "/website-builder", icon: Globe, label: "Website Builder" },
-      { href: "/site", icon: Home, label: "My Website", external: true },
-      { href: "/portal", icon: Globe, label: "Client Portal", external: true },
-    ],
-  },
-  {
-    label: "Reports & Settings",
-    icon: BarChart3,
-    items: [
-      { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard (gráficas)" },
-      { href: "/reports", icon: BarChart3, label: "Reports" },
-      { href: "/attribution", icon: TrendingUp, label: "ROI y Atribución" },
-      { href: "/health", icon: Activity, label: "System Health" },
-      { href: "/integrations", icon: Plug, label: "Integrations" },
-      { href: "/settings", icon: Settings, label: "Settings" },
+      { href: "/ai-agent", icon: Bot, label: "Sofía y Aria (IA)" },
+      { href: "/sofia-zoom", icon: Video, label: "Sofía en Zoom" },
+      { href: "/instagram-bot", icon: Instagram, label: "Bot de Instagram" },
+      { href: "/facebook-bot", icon: Facebook, label: "Bot de Facebook" },
+      { href: "/homeowner-agent", icon: UserCheck, label: "Agente de propietarios" },
+      { href: "/investment-advisor", icon: TrendingUp, label: "Asesor de inversión" },
+      { href: "/partners", icon: Landmark, label: "Loan officers" },
+      { href: "/referrals", icon: Handshake, label: "Referidos" },
+      { href: "/website-builder", icon: Globe, label: "Editor del sitio web" },
+      { href: "/site", icon: Home, label: "Mi sitio web", external: true },
+      { href: "/portal", icon: Globe, label: "Portal de clientes", external: true },
+      { href: "/dashboard", icon: LayoutDashboard, label: "Gráficas" },
+      { href: "/reports", icon: BarChart3, label: "Reportes" },
+      { href: "/integrations", icon: Plug, label: "Integraciones" },
+      { href: "/health", icon: Activity, label: "Estado del sistema" },
+      { href: "/settings", icon: Settings, label: "Configuración" },
     ],
   },
 ]
@@ -118,7 +106,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
 
   // Determine which group should be open by default based on current path
   const activeGroup = navGroups.find(g => g.items.some(i => !i.external && (pathname === i.href || pathname.startsWith(i.href))))
-  const [openGroups, setOpenGroups] = useState<string[]>(activeGroup ? [activeGroup.label] : ["Leads & Contacts"])
+  const [openGroups, setOpenGroups] = useState<string[]>(activeGroup ? [activeGroup.label] : ["Contactos"])
 
   const toggleGroup = (label: string) => {
     setOpenGroups(prev =>

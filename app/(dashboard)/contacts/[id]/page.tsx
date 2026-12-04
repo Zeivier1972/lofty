@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { prisma } from "@/lib/prisma"
 import { notFound } from "next/navigation"
 import ContactDetailClient from "./contact-detail-client"
+import { buildContactSummary } from "@/lib/contact-summary"
 
 export default async function ContactDetailPage({ params }: { params: { id: string } }) {
   const contact = await prisma.contact.findUnique({
@@ -68,7 +69,14 @@ export default async function ContactDetailPage({ params }: { params: { id: stri
     include: { stages: { orderBy: { order: "asc" } } },
   })
 
+  // Sofía's one-paragraph summary; never let it break the page.
+  const summary = await buildContactSummary(params.id).catch(e => {
+    console.error("[contact-summary]", e)
+    return null
+  })
+
   return <ContactDetailClient
+    summary={summary}
     contact={JSON.parse(JSON.stringify(contact))}
     smsMessages={JSON.parse(JSON.stringify(smsMessages))}
     stages={JSON.parse(JSON.stringify(pipeline?.stages || []))}

@@ -25,7 +25,7 @@ export interface HoyItem {
 // A human touch = something Catherine did herself. Automations (Sofía, smart
 // plans, alerts) also write activities and bump lastContacted, so neither
 // lastContacted nor "any activity" can tell us whether she reached the person.
-const HUMAN_TOUCH = {
+export const HUMAN_TOUCH = {
   OR: [
     { type: "HOY_DONE" },
     { type: "CALL", title: { startsWith: "Llamada (" } },
