@@ -11,18 +11,30 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
   const channel = searchParams.get("channel") || "all"
 
-  const [smsMessages, waMessages, fbMessages, portalMessages] = await Promise.all([
-    channel !== "whatsapp" && channel !== "facebook" && channel !== "portal"
+  const only = (c: string) => channel === "all" || channel === c
+
+  const [smsMessages, waMessages, fbMessages, portalMessages, emailMessages] = await Promise.all([
+    channel !== "whatsapp" && channel !== "facebook" && channel !== "portal" && channel !== "email"
       ? prisma.sMSMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "facebook" && channel !== "portal"
+    channel !== "sms" && channel !== "facebook" && channel !== "portal" && channel !== "email"
       ? prisma.whatsAppMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "whatsapp" && channel !== "portal"
+    channel !== "sms" && channel !== "whatsapp" && channel !== "portal" && channel !== "email"
       ? prisma.facebookMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "whatsapp" && channel !== "facebook"
+    channel !== "sms" && channel !== "whatsapp" && channel !== "facebook" && channel !== "email"
       ? prisma.portalMessage.findMany({ where: { fromClient: true }, orderBy: { createdAt: "desc" }, take: 500 })
+      : [],
+    // Email: only people who actually wrote to us start a thread — outbound
+    // alerts/drips alone would flood the inbox with one-way blasts.
+    // Inbound emails have no isRead column: status RECEIVED = unread, READ = read.
+    only("email")
+      ? prisma.email.findMany({
+          where: { direction: "INBOUND", contactId: { not: null } },
+          select: { contactId: true, subject: true, body: true, status: true, createdAt: true },
+          orderBy: { createdAt: "desc" }, take: 500,
+        })
       : [],
   ])
 
@@ -88,11 +100,29 @@ export async function GET(req: Request) {
     }
   }
 
+  for (const msg of emailMessages as any[]) {
+    if (!msg.contactId) continue
+    const preview = `✉️ ${msg.subject}`
+    const unread = msg.status === "RECEIVED"
+    const existing = threadMap.get(msg.contactId)
+    if (!existing) {
+      threadMap.set(msg.contactId, {
+        contactId: msg.contactId, lastMessage: preview, lastMessageAt: msg.createdAt,
+        lastDirection: "INBOUND", channel: "email", unread,
+      })
+    } else {
+      if (msg.createdAt > existing.lastMessageAt) {
+        Object.assign(existing, { lastMessage: preview, lastMessageAt: msg.createdAt, lastDirection: "INBOUND", channel: "email" })
+      }
+      if (unread) existing.unread = true
+    }
+  }
+
   const contactIds = Array.from(threadMap.keys())
   const contacts = contactIds.length > 0
     ? await prisma.contact.findMany({
         where: { id: { in: contactIds } },
-        select: { id: true, firstName: true, lastName: true, phone: true, leadScore: true, facebookPsid: true },
+        select: { id: true, firstName: true, lastName: true, phone: true, email: true, leadScore: true, facebookPsid: true },
       })
     : []
 
@@ -107,8 +137,9 @@ export async function GET(req: Request) {
   const unreadWa = (waMessages as any[]).filter(m => m.direction === "INBOUND" && !m.isRead).length
   const unreadFb = (fbMessages as any[]).filter(m => m.direction === "INBOUND" && !m.isRead).length
   const unreadPortal = (portalMessages as any[]).filter(m => !m.isRead).length
+  const unreadEmail = (emailMessages as any[]).filter(m => m.status === "RECEIVED").length
 
-  return NextResponse.json({ threads, unreadSms, unreadWa, unreadFb, unreadPortal })
+  return NextResponse.json({ threads, unreadSms, unreadWa, unreadFb, unreadPortal, unreadEmail })
 }
 
 // PATCH — mark all inbox messages as read
@@ -121,6 +152,7 @@ export async function PATCH() {
     prisma.whatsAppMessage.updateMany({ where: { direction: "INBOUND", isRead: false }, data: { isRead: true } }),
     prisma.facebookMessage.updateMany({ where: { direction: "INBOUND", isRead: false }, data: { isRead: true } }),
     prisma.portalMessage.updateMany({ where: { fromClient: true, isRead: false }, data: { isRead: true } }),
+    prisma.email.updateMany({ where: { direction: "INBOUND", status: "RECEIVED" }, data: { status: "READ" } }),
   ])
 
   return NextResponse.json({ ok: true })

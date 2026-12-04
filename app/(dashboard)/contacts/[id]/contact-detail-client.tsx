@@ -77,6 +77,7 @@ const ACTIVITY_ICONS: Record<string, { icon: string; color: string }> = {
   CALL_MADE: { icon: "📞", color: "bg-purple-100" },
   EMAIL_OPENED: { icon: "📬", color: "bg-green-100" },
   TASK_COMPLETED: { icon: "✅", color: "bg-green-100" },
+  HOY_DONE: { icon: "✅", color: "bg-green-100" },
   NOTE_ADDED: { icon: "📝", color: "bg-yellow-100" },
   PROPERTY_VIEWED: { icon: "🏠", color: "bg-orange-100" },
   PIPELINE_MOVED: { icon: "📊", color: "bg-indigo-100" },
@@ -408,7 +409,7 @@ function BuyerPrefsPanel({ contact }: { contact: any }) {
   )
 }
 
-export default function ContactDetailClient({ contact, smsMessages = [], stages = [], pipelineId = "", alertsSent = [] }: { contact: any; smsMessages?: any[]; stages?: any[]; pipelineId?: string; alertsSent?: any[] }) {
+export default function ContactDetailClient({ contact, smsMessages = [], stages = [], pipelineId = "", alertsSent = [], summary = null }: { contact: any; smsMessages?: any[]; stages?: any[]; pipelineId?: string; alertsSent?: any[]; summary?: { text: string; nextStep: string } | null }) {
   const { toast } = useToast()
   const router = useRouter()
   const [newNote, setNewNote] = useState("")
@@ -769,6 +770,16 @@ export default function ContactDetailClient({ contact, smsMessages = [], stages 
     <>
     <div className="h-full flex flex-col">
       <SofiaPauseBar contact={contact} />
+
+      {/* Sofía's 5-second summary: who, where from, what they did, next step */}
+      {summary && (
+        <div className="mx-4 md:mx-6 mt-3 rounded-xl border border-lofty-100 bg-lofty-50/60 px-4 py-3 text-sm">
+          <p className="text-gray-700">
+            <span className="font-semibold text-lofty-700">✨ Sofía: </span>{summary.text}
+          </p>
+          <p className="mt-1 font-semibold text-gray-900">Siguiente paso: <span className="font-normal">{summary.nextStep}</span></p>
+        </div>
+      )}
 
       {/* AI Insight Banner */}
       {insight && (

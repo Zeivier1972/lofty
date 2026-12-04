@@ -25,17 +25,17 @@ interface HeaderProps {
 
 // Category config — maps notification type to Lofty-style label, icon, color
 const CATEGORY: Record<string, { label: string; Icon: React.ElementType; bg: string; text: string }> = {
-  NEW_LEAD:            { label: "Lead Alert",        Icon: UserPlus,       bg: "bg-blue-100",   text: "text-blue-600" },
-  MESSAGE_RECEIVED:    { label: "Message",            Icon: MessageCircle,  bg: "bg-indigo-100", text: "text-indigo-600" },
+  NEW_LEAD:            { label: "Lead nuevo",        Icon: UserPlus,       bg: "bg-blue-100",   text: "text-blue-600" },
+  MESSAGE_RECEIVED:    { label: "Mensaje",            Icon: MessageCircle,  bg: "bg-indigo-100", text: "text-indigo-600" },
   WHATSAPP_RECEIVED:   { label: "WhatsApp",           Icon: MessageCircle,  bg: "bg-green-100",  text: "text-green-600" },
-  PORTAL_MESSAGE:      { label: "Portal Message",     Icon: AtSign,         bg: "bg-violet-100", text: "text-violet-600" },
-  PROPERTY_SAVED:      { label: "Property Saved",     Icon: Home,           bg: "bg-emerald-100",text: "text-emerald-600" },
-  PROPERTY_VIEWED_3X:  { label: "Property Activity",  Icon: Eye,            bg: "bg-purple-100", text: "text-purple-600" },
-  SEARCH_BEHAVIOR:     { label: "Search Activity",    Icon: TrendingUp,     bg: "bg-sky-100",    text: "text-sky-600" },
-  FOLLOW_UP:           { label: "Follow Up",          Icon: Clock,          bg: "bg-amber-100",  text: "text-amber-600" },
-  APPOINTMENT_REQUEST: { label: "Appointment",        Icon: Calendar,       bg: "bg-teal-100",   text: "text-teal-600" },
-  OPPORTUNITY:         { label: "Opportunity",        Icon: Flag,           bg: "bg-orange-100", text: "text-orange-600" },
-  ACTION:              { label: "Action",             Icon: AlertCircle,    bg: "bg-gray-100",   text: "text-gray-600" },
+  PORTAL_MESSAGE:      { label: "Mensaje del portal", Icon: AtSign,         bg: "bg-violet-100", text: "text-violet-600" },
+  PROPERTY_SAVED:      { label: "Propiedad guardada", Icon: Home,           bg: "bg-emerald-100",text: "text-emerald-600" },
+  PROPERTY_VIEWED_3X:  { label: "Vio propiedades",    Icon: Eye,            bg: "bg-purple-100", text: "text-purple-600" },
+  SEARCH_BEHAVIOR:     { label: "Búsquedas",          Icon: TrendingUp,     bg: "bg-sky-100",    text: "text-sky-600" },
+  FOLLOW_UP:           { label: "Seguimiento",        Icon: Clock,          bg: "bg-amber-100",  text: "text-amber-600" },
+  APPOINTMENT_REQUEST: { label: "Cita",               Icon: Calendar,       bg: "bg-teal-100",   text: "text-teal-600" },
+  OPPORTUNITY:         { label: "Oportunidad",        Icon: Flag,           bg: "bg-orange-100", text: "text-orange-600" },
+  ACTION:              { label: "Acción",             Icon: AlertCircle,    bg: "bg-gray-100",   text: "text-gray-600" },
 }
 
 function getCategory(type: string) {
@@ -49,11 +49,11 @@ function formatTime(date: string) {
   const diffMins = Math.floor(diffMs / 60000)
   const diffHrs = Math.floor(diffMs / 3600000)
   const diffDays = Math.floor(diffMs / 86400000)
-  if (diffMins < 1) return "Just now"
-  if (diffMins < 60) return `${diffMins}m ago`
-  if (diffHrs < 24) return `${diffHrs}h ago`
-  if (diffDays < 7) return `${diffDays}d ago`
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  if (diffMins < 1) return "Ahora"
+  if (diffMins < 60) return `hace ${diffMins} min`
+  if (diffHrs < 24) return `hace ${diffHrs} h`
+  if (diffDays < 7) return `hace ${diffDays} d`
+  return d.toLocaleDateString("es-US", { month: "short", day: "numeric" })
 }
 
 // Group notifications by type for the badge counts like Lofty
@@ -165,7 +165,7 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
             <div className="flex items-center gap-2 flex-1 md:hidden">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <Input autoFocus placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && runGlobalSearch()} className="pl-9 bg-gray-50 border-gray-200 h-9 text-sm" />
+                <Input autoFocus placeholder="Buscar..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && runGlobalSearch()} className="pl-9 bg-gray-50 border-gray-200 h-9 text-sm" />
               </div>
               <button onClick={() => setSearchOpen(false)} className="p-2 text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
             </div>
@@ -176,7 +176,7 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
               </button>
               <div className="relative w-72 hidden md:block">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <Input placeholder="Search contacts, properties..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && runGlobalSearch()} className="pl-9 bg-gray-50 border-gray-200 h-9 text-sm" />
+                <Input placeholder="Buscar contactos, propiedades..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && runGlobalSearch()} className="pl-9 bg-gray-50 border-gray-200 h-9 text-sm" />
               </div>
             </>
           )}
@@ -214,17 +214,17 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuLabel>My Account</DropdownMenuLabel>
+                <DropdownMenuLabel>Mi cuenta</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link href="/settings" className="flex items-center gap-2"><User className="w-4 h-4" /> Profile</Link>
+                  <Link href="/settings" className="flex items-center gap-2"><User className="w-4 h-4" /> Perfil</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/settings" className="flex items-center gap-2"><Settings className="w-4 h-4" /> Settings</Link>
+                  <Link href="/settings" className="flex items-center gap-2"><Settings className="w-4 h-4" /> Configuración</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => signOut({ callbackUrl: "/login" })} className="text-red-600 focus:text-red-600 flex items-center gap-2">
-                  <LogOut className="w-4 h-4" /> Sign out
+                  <LogOut className="w-4 h-4" /> Cerrar sesión
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -247,7 +247,7 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
             {/* Panel header */}
             <div className="flex items-center justify-between px-4 py-4 border-b border-gray-100">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900">Notifications</h2>
+                <h2 className="text-base font-bold text-gray-900">Notificaciones</h2>
                 {unreadCount > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 bg-red-500 text-white text-xs font-bold rounded-full">
                     {unreadCount}
@@ -259,10 +259,10 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
                   <button
                     onClick={markAllRead}
                     className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
-                    title="Mark all as read"
+                    title="Marcar todo como leído"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Mark all read</span>
+                    <span className="hidden sm:inline">Marcar todo leído</span>
                   </button>
                 )}
                 <button onClick={() => setPanelOpen(false)} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
@@ -295,8 +295,8 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
               ) : notifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-center px-6">
                   <Bell className="w-10 h-10 text-gray-200 mb-3" />
-                  <p className="text-sm font-medium text-gray-400">No notifications yet</p>
-                  <p className="text-xs text-gray-300 mt-1">New leads and activity will appear here</p>
+                  <p className="text-sm font-medium text-gray-400">Sin notificaciones</p>
+                  <p className="text-xs text-gray-300 mt-1">Aquí aparecerán leads nuevos y actividad</p>
                 </div>
               ) : (
                 notifications.map(n => {

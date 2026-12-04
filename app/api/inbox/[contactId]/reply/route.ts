@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { sendSMS, sendWhatsApp, sendWhatsAppTemplate, toE164 } from "@/lib/sms"
 import { sendFacebookMessage } from "@/lib/facebook"
+import { sendEmail, wrapEmail } from "@/lib/email"
 
 export async function POST(req: Request, { params }: { params: { contactId: string } }) {
   const session = await auth()
@@ -15,9 +16,45 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
 
   const contact = await prisma.contact.findUnique({
     where: { id: params.contactId },
-    select: { id: true, phone: true, firstName: true, lastName: true, facebookPsid: true },
+    select: { id: true, phone: true, email: true, firstName: true, lastName: true, facebookPsid: true },
   })
   if (!contact) return NextResponse.json({ error: "Contact not found" }, { status: 404 })
+
+  // ── Email ───────────────────────────────────────────────────────────────────
+  if (channel === "email") {
+    if (!contact.email) return NextResponse.json({ error: "Este contacto no tiene email" }, { status: 400 })
+    // Reply in the same thread: reuse the subject of their last email.
+    const lastIn = await prisma.email.findFirst({
+      where: { contactId: contact.id, direction: "INBOUND" },
+      orderBy: { createdAt: "desc" }, select: { subject: true },
+    })
+    const subject = lastIn?.subject
+      ? (/^re:/i.test(lastIn.subject) ? lastIn.subject : `Re: ${lastIn.subject}`)
+      : `${contact.firstName}, un mensaje de Catherine`
+    const html = wrapEmail(
+      message.trim().split(/\n{2,}/).map((p: string) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>`).join(""),
+      { agentName: "Catherine Gómez", preheader: subject },
+    )
+    let ok = false
+    try { ok = await sendEmail({ to: contact.email, subject, html, transactional: true }) } catch (e: any) { console.error("[inbox/reply email]", e?.message) }
+    await prisma.email.create({
+      data: {
+        subject, body: message.trim(),
+        fromAddress: process.env.RESEND_FROM || process.env.SMTP_FROM || "",
+        toAddress: contact.email, direction: "OUTBOUND",
+        status: ok ? "SENT" : "FAILED", sentAt: ok ? new Date() : null,
+        contactId: contact.id, userId: (session.user?.id as string) || null,
+      },
+    })
+    if (!ok) return NextResponse.json({ error: "No se pudo enviar el email" }, { status: 502 })
+    await Promise.all([
+      prisma.activity.create({
+        data: { type: "EMAIL_SENT", title: `Email enviado: ${subject}`, description: message.slice(0, 120), contactId: contact.id, userId: session.user?.id as string },
+      }),
+      prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
+    ])
+    return NextResponse.json({ success: true })
+  }
 
   // ── Facebook Messenger ───────────────────────────────────────────────────────
   if (channel === "facebook") {

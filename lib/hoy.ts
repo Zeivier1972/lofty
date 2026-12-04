@@ -1,0 +1,246 @@
+import { prisma } from "@/lib/prisma"
+
+// "Hoy" — one ranked list of who Catherine should contact right now.
+// Order (by design, not by score): brand-new leads nobody has called yet,
+// people who wrote back and are waiting, hot leads, then today's call tasks
+// and appointments. Each row carries a one-line reason so she knows why it
+// is there without opening the contact.
+
+export type HoyKind = "new" | "replied" | "hot" | "task" | "appt"
+
+export interface HoyItem {
+  key: string
+  kind: HoyKind
+  contactId: string | null
+  name: string
+  phone: string | null
+  email: string | null
+  reason: string
+  at: string
+  taskId?: string
+  appointmentId?: string
+  doNotText?: boolean
+}
+
+// A human touch = something Catherine did herself. Automations (Sofía, smart
+// plans, alerts) also write activities and bump lastContacted, so neither
+// lastContacted nor "any activity" can tell us whether she reached the person.
+export const HUMAN_TOUCH = {
+  OR: [
+    { type: "HOY_DONE" },
+    { type: "CALL", title: { startsWith: "Llamada (" } },
+    { type: { in: ["SMS", "WHATSAPP", "FACEBOOK", "EMAIL_SENT", "TASK_COMPLETED"] }, userId: { not: null } },
+  ],
+}
+
+const NEW_LEAD_WINDOW_DAYS = 14
+const REPLY_WINDOW_HOURS = 72
+const HOT_QUIET_DAYS = 3
+
+function ago(d: Date): string {
+  const mins = Math.max(1, Math.round((Date.now() - d.getTime()) / 60000))
+  if (mins < 60) return `hace ${mins} min`
+  const h = Math.round(mins / 60)
+  if (h < 48) return `hace ${h} h`
+  return `hace ${Math.round(h / 24)} días`
+}
+
+const clip = (s: string, n = 70) => {
+  const t = s.replace(/\s+/g, " ").trim()
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t
+}
+
+const CHANNEL_LABEL: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", email: "email" }
+
+export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
+  const now = new Date()
+  const newSince = new Date(now.getTime() - NEW_LEAD_WINDOW_DAYS * 86400000)
+  const replySince = new Date(now.getTime() - REPLY_WINDOW_HOURS * 3600000)
+  const hotQuietSince = new Date(now.getTime() - HOT_QUIET_DAYS * 86400000)
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000)
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000)
+  const endOfDay = new Date(now); endOfDay.setHours(23, 59, 59, 999)
+  const startOfDay = new Date(now); startOfDay.setHours(0, 0, 0, 0)
+
+  const contactSelect = {
+    id: true, firstName: true, lastName: true, phone: true, email: true,
+    source: true, doNotText: true, createdAt: true, leadScore: true,
+  } as const
+
+  const [newLeads, sms, wa, fb, mail, hotScore, hotAlerts, webinarAttended, tasks, appts] = await Promise.all([
+    prisma.contact.findMany({
+      where: {
+        isArchived: false, createdAt: { gte: newSince }, activities: { none: HUMAN_TOUCH },
+        // CSV imports are old lists, not fresh inquiries — keep them off "new leads"
+        OR: [{ source: null }, { source: { not: "IMPORT" } }],
+      },
+      orderBy: { createdAt: "asc" },
+      take: 25,
+      select: { ...contactSelect, tags: { select: { tag: { select: { name: true } } }, take: 3 } },
+    }),
+    prisma.sMSMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
+    prisma.whatsAppMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
+    prisma.facebookMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
+    prisma.email.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, subject: true, createdAt: true } }),
+    prisma.contact.findMany({
+      where: {
+        isArchived: false, leadScore: { gte: 40 },
+        OR: [{ hotLeadDismissedAt: null }, { hotLeadDismissedAt: { lt: thirtyDaysAgo } }],
+        activities: { none: { ...HUMAN_TOUCH, createdAt: { gte: hotQuietSince } } },
+      },
+      orderBy: { leadScore: "desc" },
+      take: 15,
+      select: { ...contactSelect, propertyViews: { where: { createdAt: { gte: sevenDaysAgo } }, select: { id: true } } },
+    }),
+    prisma.aINotification.findMany({
+      where: { type: "HOT_ALERT", isRead: false, contactId: { not: null }, createdAt: { gte: sevenDaysAgo } },
+      orderBy: { createdAt: "desc" }, take: 15,
+      select: { contactId: true, title: true, body: true, createdAt: true },
+    }),
+    prisma.webinarRegistration.findMany({
+      where: { attended: true, contactId: { not: null }, firstJoinedAt: { gte: sevenDaysAgo } },
+      orderBy: { firstJoinedAt: "desc" }, take: 25,
+      select: { contactId: true, watchedPct: true, firstJoinedAt: true, webinar: { select: { title: true } } },
+    }),
+    prisma.task.findMany({
+      where: {
+        status: { in: ["PENDING", "IN_PROGRESS"] },
+        dueDate: { lte: endOfDay },
+        ...(userId && { OR: [{ assignedToId: userId }, { assignedToId: null }] }),
+      },
+      orderBy: [{ dueDate: "asc" }],
+      take: 30,
+      include: { contact: { select: contactSelect } },
+    }),
+    prisma.appointment.findMany({
+      // Upcoming today, or started within the last hour
+      where: { startTime: { gte: new Date(Math.max(startOfDay.getTime(), now.getTime() - 3600000)), lte: endOfDay }, status: { in: ["SCHEDULED", "CONFIRMED"] } },
+      orderBy: { startTime: "asc" },
+      include: { contact: { select: contactSelect } },
+    }),
+  ])
+
+  const items: HoyItem[] = []
+  const seen = new Set<string>()
+  const name = (c: { firstName: string; lastName: string | null }) => `${c.firstName} ${c.lastName || ""}`.trim()
+
+  // 1 — new leads nobody has called, oldest first (they have waited longest)
+  for (const c of newLeads) {
+    seen.add(c.id)
+    const tags = c.tags.map(t => t.tag.name).filter(n => !/^campa(ñ|n)a:/i.test(n)).slice(0, 2)
+    const from = [c.source, ...tags].filter(Boolean).join(" · ")
+    items.push({
+      key: `new-${c.id}`, kind: "new", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
+      doNotText: c.doNotText, at: c.createdAt.toISOString(),
+      reason: `Lead nuevo ${ago(c.createdAt)}${from ? ` (${clip(from, 50)})` : ""} — todavía nadie le ha llamado.`,
+    })
+  }
+
+  // 2 — people who wrote in and haven't heard from Catherine since
+  const latestReply = new Map<string, { channel: string; text: string; at: Date }>()
+  const consider = (channel: string, rows: { contactId: string | null; text: string; createdAt: Date }[]) => {
+    for (const r of rows) {
+      if (!r.contactId) continue
+      const cur = latestReply.get(r.contactId)
+      if (!cur || r.createdAt > cur.at) latestReply.set(r.contactId, { channel, text: r.text, at: r.createdAt })
+    }
+  }
+  consider("sms", sms.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
+  consider("whatsapp", wa.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
+  consider("facebook", fb.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
+  consider("email", mail.map(m => ({ contactId: m.contactId, text: m.subject, createdAt: m.createdAt })))
+
+  const replyIds = Array.from(latestReply.keys()).filter(id => !seen.has(id))
+  if (replyIds.length) {
+    const [contacts, touches] = await Promise.all([
+      prisma.contact.findMany({ where: { id: { in: replyIds }, isArchived: false }, select: contactSelect }),
+      prisma.activity.findMany({
+        where: { contactId: { in: replyIds }, createdAt: { gte: replySince }, ...HUMAN_TOUCH },
+        select: { contactId: true, createdAt: true },
+      }),
+    ])
+    const lastTouch = new Map<string, Date>()
+    for (const t of touches) {
+      if (!t.contactId) continue
+      const cur = lastTouch.get(t.contactId)
+      if (!cur || t.createdAt > cur) lastTouch.set(t.contactId, t.createdAt)
+    }
+    const rows = contacts
+      .map(c => ({ c, r: latestReply.get(c.id)! }))
+      .filter(({ c, r }) => !(lastTouch.get(c.id) && lastTouch.get(c.id)! > r.at))
+      .sort((a, b) => a.r.at.getTime() - b.r.at.getTime())
+    for (const { c, r } of rows) {
+      seen.add(c.id)
+      items.push({
+        key: `replied-${c.id}`, kind: "replied", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
+        doNotText: c.doNotText, at: r.at.toISOString(),
+        reason: `Respondió por ${CHANNEL_LABEL[r.channel]} ${ago(r.at)}: “${clip(r.text, 60)}”`,
+      })
+    }
+  }
+
+  // 3 — hot: alerts, webinar attendees, high score with recent property views
+  const hot = new Map<string, { reason: string; weight: number; at: Date }>()
+  const addHot = (id: string | null, reason: string, weight: number, at: Date) => {
+    if (!id || seen.has(id)) return
+    const cur = hot.get(id)
+    if (!cur || weight > cur.weight) hot.set(id, { reason, weight, at })
+  }
+  for (const a of hotAlerts) addHot(a.contactId, clip(a.title || a.body, 90), 300, a.createdAt)
+  for (const w of webinarAttended) {
+    addHot(w.contactId, `Asistió al webinar “${clip(w.webinar.title, 40)}” (vio ${w.watchedPct}%) — llámale mientras está caliente.`, 200 + w.watchedPct, w.firstJoinedAt || new Date())
+  }
+  for (const c of hotScore) {
+    const views = c.propertyViews.length
+    addHot(c.id, views > 0
+      ? `Score ${c.leadScore} — vio ${views} propiedad${views === 1 ? "" : "es"} esta semana.`
+      : `Score ${c.leadScore} — de tus leads más activos.`, 100 + c.leadScore + views * 5, c.createdAt)
+  }
+  const hotIds = Array.from(hot.keys())
+  if (hotIds.length) {
+    const recentlyTouched = new Set(
+      (await prisma.activity.findMany({
+        where: { contactId: { in: hotIds }, createdAt: { gte: hotQuietSince }, ...HUMAN_TOUCH },
+        select: { contactId: true },
+      })).map(a => a.contactId),
+    )
+    const contacts = await prisma.contact.findMany({ where: { id: { in: hotIds }, isArchived: false }, select: contactSelect })
+    contacts
+      .filter(c => !recentlyTouched.has(c.id))
+      .sort((a, b) => hot.get(b.id)!.weight - hot.get(a.id)!.weight)
+      .slice(0, 12)
+      .forEach(c => {
+        const h = hot.get(c.id)!
+        seen.add(c.id)
+        items.push({
+          key: `hot-${c.id}`, kind: "hot", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
+          doNotText: c.doNotText, at: h.at.toISOString(), reason: h.reason,
+        })
+      })
+  }
+
+  // 4 — today's tasks (calls first) and appointments
+  const sortedTasks = [...tasks].sort((a, b) => Number(b.type === "CALL") - Number(a.type === "CALL"))
+  for (const t of sortedTasks) {
+    const c = t.contact
+    const overdue = t.dueDate && t.dueDate < startOfDay
+    items.push({
+      key: `task-${t.id}`, kind: "task", taskId: t.id, contactId: c?.id || null,
+      name: c ? name(c) : t.title, phone: c?.phone || null, email: c?.email || null, doNotText: c?.doNotText,
+      at: (t.dueDate || t.createdAt).toISOString(),
+      reason: `${t.type === "CALL" ? "📞 Llamada" : "Tarea"}${overdue ? " atrasada" : " de hoy"}: ${clip(t.title, 70)}`,
+    })
+  }
+  for (const a of appts) {
+    const c = a.contact
+    const time = a.startTime.toLocaleTimeString("es-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
+    items.push({
+      key: `appt-${a.id}`, kind: "appt", appointmentId: a.id, contactId: c?.id || null,
+      name: c ? name(c) : a.title, phone: c?.phone || null, email: c?.email || null, doNotText: c?.doNotText,
+      at: a.startTime.toISOString(),
+      reason: `Cita a las ${time}: ${clip(a.title, 60)}${a.location ? ` · ${clip(a.location, 40)}` : ""}`,
+    })
+  }
+
+  return items
+}

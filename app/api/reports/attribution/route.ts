@@ -41,6 +41,7 @@ export async function GET(req: Request) {
   const contacts = await prisma.contact.findMany({
     where: since ? { createdAt: { gte: since } } : {},
     select: {
+      id: true,
       source: true,
       lastContacted: true,
       tags: { select: { tag: { select: { name: true } } } },
@@ -48,6 +49,33 @@ export async function GET(req: Request) {
       transactions: { select: { status: true, commission: true } },
     },
   })
+
+  // "Respondieron": contacts that ever wrote in on any channel. One groupBy per
+  // channel (distinct contactId), not a per-contact lookup.
+  const inboundWhere = { direction: "INBOUND", contactId: { not: null } }
+  const [smsIn, waIn, fbIn, emailIn] = await Promise.all([
+    prisma.sMSMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
+    prisma.whatsAppMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
+    prisma.facebookMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
+    prisma.email.groupBy({ by: ["contactId"], where: inboundWhere }),
+  ])
+  const replied = new Set<string>()
+  for (const g of [...smsIn, ...waIn, ...fbIn, ...emailIn]) if (g.contactId) replied.add(g.contactId)
+
+  // "Qué campaña trae clientes": one row per Facebook ad campaign (the
+  // "Campaña: <name>" label tag) and per project tag, plus Facebook leads that
+  // arrived before campaign tagging existed.
+  type AdRow = { key: string; display: string; kind: "campaign" | "project" | "untagged"; leads: number; replied: number; appointments: number; clients: number }
+  const adRows = new Map<string, AdRow>()
+  const addAd = (key: string, display: string, kind: AdRow["kind"], f: { replied: boolean; hasAppt: boolean; client: boolean }) => {
+    let r = adRows.get(key)
+    if (!r) { r = { key, display, kind, leads: 0, replied: 0, appointments: 0, clients: 0 }; adRows.set(key, r) }
+    r.leads += 1
+    if (f.replied) r.replied += 1
+    if (f.hasAppt) r.appointments += 1
+    if (f.client) r.clients += 1
+  }
+  const PROJECT_TAGS = new Set(["parkside", "house of wellness", "domus"])
 
   const bySource = new Map<string, Bucket>()
   const byCampaign = new Map<string, Bucket>()
@@ -73,6 +101,18 @@ export async function GET(req: Request) {
     const flags = { contacted: !!ct.lastContacted, hasAppt: (ct._count?.appointments || 0) > 0, underContract, closed, revenue }
 
     add(bySource, ct.source || "Sin fuente", ct.source || "Sin fuente", flags)
+
+    // A client = under contract or closed (same transaction rule as above).
+    const adFlags = { replied: replied.has(ct.id), hasAppt: flags.hasAppt, client: underContract }
+    let campaignTagged = false
+    for (const tg of ct.tags || []) {
+      const name = tg.tag?.name
+      if (!name) continue
+      const m = name.match(/^campa(?:ñ|n)a:\s*(.+)$/i)
+      if (m) { campaignTagged = true; addAd(`c:${m[1].toLowerCase()}`, m[1].trim(), "campaign", adFlags) }
+      else if (PROJECT_TAGS.has(name.toLowerCase())) addAd(`p:${name.toLowerCase()}`, name, "project", adFlags)
+    }
+    if (!campaignTagged && ct.source === "FACEBOOK") addAd("u:facebook", "Facebook (sin campaña identificada)", "untagged", adFlags)
 
     for (const tg of ct.tags || []) {
       const name = tg.tag?.name
@@ -110,7 +150,17 @@ export async function GET(req: Request) {
     spend: t.spend + s.spend,
   }), { leads: 0, appointments: 0, closed: 0, revenue: 0, spend: 0 })
 
-  return NextResponse.json({ ok: true, range, sources, campaigns, totals })
+  const kindOrder = { campaign: 0, project: 1, untagged: 2 }
+  const adCampaigns = Array.from(adRows.values())
+    .sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || b.leads - a.leads)
+    .map(r => ({
+      ...r,
+      repliedPct: r.leads > 0 ? r.replied / r.leads : 0,
+      apptPct: r.leads > 0 ? r.appointments / r.leads : 0,
+      clientPct: r.leads > 0 ? r.clients / r.leads : 0,
+    }))
+
+  return NextResponse.json({ ok: true, range, sources, campaigns, totals, adCampaigns })
 }
 
 // Save/update manual spend for a source or campaign label.

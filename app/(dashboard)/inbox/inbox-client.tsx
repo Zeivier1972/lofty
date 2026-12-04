@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from "react"
-import { MessageSquare, Phone, Search, Send, RefreshCw, Wifi, Smartphone, Paperclip, ExternalLink } from "lucide-react"
+import { MessageSquare, Phone, Search, Send, RefreshCw, Wifi, Smartphone, Paperclip, ExternalLink, Mail, ArrowLeft } from "lucide-react"
 import { cn, getInitials } from "@/lib/utils"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -14,11 +14,11 @@ import { useSearchParams } from "next/navigation"
 
 interface Thread {
   contactId: string
-  contact: { id: string; firstName: string; lastName: string; phone: string | null; leadScore: number; facebookPsid?: string | null }
+  contact: { id: string; firstName: string; lastName: string; phone: string | null; email?: string | null; leadScore: number; facebookPsid?: string | null }
   lastMessage: string
   lastMessageAt: string
   lastDirection: string
-  channel: "sms" | "whatsapp" | "facebook" | "portal"
+  channel: "sms" | "whatsapp" | "facebook" | "portal" | "email"
   unread: boolean
 }
 
@@ -26,13 +26,14 @@ interface Message {
   id: string
   body: string
   direction: "INBOUND" | "OUTBOUND"
-  channel: "sms" | "whatsapp" | "facebook"
+  channel: "sms" | "whatsapp" | "facebook" | "email"
+  subject?: string
   createdAt: string
   status: string
 }
 
 interface ConversationData {
-  contact: { id: string; firstName: string; lastName: string; phone: string | null; leadScore: number; status: string; facebookPsid?: string | null }
+  contact: { id: string; firstName: string; lastName: string; phone: string | null; leadScore: number; status: string; email?: string | null; facebookPsid?: string | null }
   messages: Message[]
 }
 
@@ -41,6 +42,7 @@ const CHANNEL_TABS = [
   { id: "sms", label: "SMS" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "facebook", label: "Messenger" },
+  { id: "email", label: "Email" },
   { id: "portal", label: "Portal" },
 ]
 
@@ -53,6 +55,8 @@ function MessengerIcon({ className }: { className?: string }) {
   )
 }
 
+type ReplyChannel = "sms" | "whatsapp" | "facebook" | "email"
+
 export default function InboxClient() {
   const searchParams = useSearchParams()
   const [channel, setChannel] = useState(searchParams.get("channel") || "all")
@@ -60,7 +64,7 @@ export default function InboxClient() {
   const [selectedContact, setSelectedContact] = useState<string | null>(null)
   const [conversation, setConversation] = useState<ConversationData | null>(null)
   const [replyText, setReplyText] = useState("")
-  const [replyChannel, setReplyChannel] = useState<"sms" | "whatsapp" | "facebook">("sms")
+  const [replyChannel, setReplyChannel] = useState<ReplyChannel>("sms")
   const [selectedTemplateSid, setSelectedTemplateSid] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [loading, setLoading] = useState(true)
@@ -69,6 +73,7 @@ export default function InboxClient() {
   const [unreadWa, setUnreadWa] = useState(0)
   const [unreadFb, setUnreadFb] = useState(0)
   const [unreadPortal, setUnreadPortal] = useState(0)
+  const [unreadEmail, setUnreadEmail] = useState(0)
   const [inboxMediaUrl, setInboxMediaUrl] = useState("")
   const [inboxUploading, setInboxUploading] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -83,6 +88,7 @@ export default function InboxClient() {
       setUnreadWa(data.unreadWa || 0)
       setUnreadFb(data.unreadFb || 0)
       setUnreadPortal(data.unreadPortal || 0)
+      setUnreadEmail(data.unreadEmail || 0)
     } catch {
       toast({ title: "Error cargando mensajes", variant: "destructive" })
     } finally {
@@ -106,11 +112,20 @@ export default function InboxClient() {
   const markAllRead = useCallback(async () => {
     await fetch("/api/inbox", { method: "PATCH" }).catch(() => {})
     setThreads(prev => prev.map(t => ({ ...t, unread: false })))
-    setUnreadSms(0); setUnreadWa(0); setUnreadFb(0); setUnreadPortal(0)
+    setUnreadSms(0); setUnreadWa(0); setUnreadFb(0); setUnreadPortal(0); setUnreadEmail(0)
     fetchThreads()
   }, [fetchThreads])
 
   useEffect(() => { fetchThreads() }, [fetchThreads])
+
+  // Deep link from Hoy: /inbox?contact=<id>&via=sms|whatsapp|email opens that
+  // person's conversation with the reply channel preselected.
+  useEffect(() => {
+    const cid = searchParams.get("contact")
+    const via = searchParams.get("via")
+    if (cid) setSelectedContact(cid)
+    if (via === "sms" || via === "whatsapp" || via === "email" || via === "facebook") setReplyChannel(via)
+  }, [searchParams])
   useEffect(() => {
     if (selectedContact) fetchConversation(selectedContact)
   }, [selectedContact, fetchConversation])
@@ -178,14 +193,14 @@ export default function InboxClient() {
   return (
     <div className="flex h-[calc(100vh-64px)] bg-white overflow-hidden">
       {/* Left: Thread List */}
-      <div className="w-80 flex flex-col border-r border-gray-200 flex-shrink-0">
+      <div className={cn("w-full md:w-80 flex-col border-r border-gray-200 flex-shrink-0", selectedContact ? "hidden md:flex" : "flex")}>
         <div className="px-4 py-3 border-b border-gray-200">
           <div className="flex items-center justify-between mb-3">
-            <h1 className="font-bold text-gray-900 text-lg">Bandeja Unificada</h1>
+            <h1 className="font-bold text-gray-900 text-lg">Bandeja</h1>
             <button onClick={fetchThreads} className="p-1 hover:bg-gray-100 rounded" title="Actualizar">
               <RefreshCw className="w-4 h-4 text-gray-500" />
             </button>
-            {(unreadSms + unreadWa + unreadFb + unreadPortal) > 0 && (
+            {(unreadSms + unreadWa + unreadFb + unreadPortal + unreadEmail) > 0 && (
               <button
                 onClick={markAllRead}
                 className="ml-auto text-xs text-lofty-600 hover:text-lofty-800 hover:underline whitespace-nowrap"
@@ -199,13 +214,13 @@ export default function InboxClient() {
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
             <Input placeholder="Buscar contacto..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 h-9 text-sm" />
           </div>
-          <div className="flex gap-1">
+          <div className="flex gap-1 overflow-x-auto">
             {CHANNEL_TABS.map(tab => (
               <button
                 key={tab.id}
                 onClick={() => setChannel(tab.id)}
                 className={cn(
-                  "flex-1 text-xs py-1 rounded font-medium transition-colors",
+                  "flex-1 text-xs py-1 px-1.5 rounded font-medium transition-colors whitespace-nowrap",
                   channel === tab.id ? "bg-lofty-600 text-white" : "text-gray-600 hover:bg-gray-100"
                 )}
               >
@@ -218,6 +233,9 @@ export default function InboxClient() {
                 )}
                 {tab.id === "facebook" && unreadFb > 0 && (
                   <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadFb}</span>
+                )}
+                {tab.id === "email" && unreadEmail > 0 && (
+                  <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadEmail}</span>
                 )}
                 {tab.id === "portal" && unreadPortal > 0 && (
                   <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadPortal}</span>
@@ -276,7 +294,7 @@ export default function InboxClient() {
                 key={thread.contactId}
                 onClick={() => {
                   setSelectedContact(thread.contactId)
-                  setReplyChannel(thread.channel as "sms" | "whatsapp" | "facebook")
+                  setReplyChannel(thread.channel as ReplyChannel)
                 }}
                 className={cn(
                   "w-full text-left px-4 py-3 border-b border-gray-100 hover:bg-gray-50 transition-colors",
@@ -297,6 +315,10 @@ export default function InboxClient() {
                     ) : thread.channel === "facebook" ? (
                       <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-purple-600 rounded-full flex items-center justify-center">
                         <MessengerIcon className="w-2.5 h-2.5 text-white" />
+                      </span>
+                    ) : thread.channel === "email" ? (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-amber-500 rounded-full flex items-center justify-center">
+                        <Mail className="w-2 h-2 text-white" />
                       </span>
                     ) : (
                       <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-blue-500 rounded-full flex items-center justify-center">
@@ -328,18 +350,25 @@ export default function InboxClient() {
       </div>
 
       {/* Right: Conversation */}
-      <div className="flex-1 flex flex-col">
+      <div className={cn("flex-1 flex-col min-w-0", selectedContact ? "flex" : "hidden md:flex")}>
         {!selectedContact ? (
           <div className="flex-1 flex items-center justify-center flex-col gap-3 text-gray-300">
             <MessageSquare className="w-16 h-16" />
             <p className="text-lg font-medium">Selecciona una conversación</p>
-            <p className="text-sm">SMS, WhatsApp, Messenger y Portal en un solo lugar</p>
+            <p className="text-sm">SMS, WhatsApp, Messenger, Email y Portal en un solo lugar</p>
           </div>
         ) : (
           <>
             {conversation?.contact && (
               <div className="px-5 py-3 border-b border-gray-200 flex items-center justify-between bg-white">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    onClick={() => { setSelectedContact(null); setConversation(null) }}
+                    className="md:hidden p-1.5 -ml-2 hover:bg-gray-100 rounded-full"
+                    aria-label="Volver a la bandeja"
+                  >
+                    <ArrowLeft className="w-5 h-5 text-gray-600" />
+                  </button>
                   <Avatar className="w-9 h-9">
                     <AvatarFallback className="bg-lofty-100 text-lofty-700 text-sm font-bold">
                       {getInitials(`${conversation.contact.firstName} ${conversation.contact.lastName}`)}
@@ -357,9 +386,11 @@ export default function InboxClient() {
                 </div>
                 <div className="flex items-center gap-2">
                   <a href={`/contacts/${conversation.contact.id}`} className="text-xs text-lofty-600 hover:underline">Ver perfil</a>
-                  <button className="p-2 hover:bg-gray-100 rounded-full">
-                    <Phone className="w-4 h-4 text-gray-500" />
-                  </button>
+                  {conversation.contact.phone && (
+                    <a href={`tel:${conversation.contact.phone}`} className="p-2 hover:bg-gray-100 rounded-full" title="Llamar">
+                      <Phone className="w-4 h-4 text-gray-500" />
+                    </a>
+                  )}
                 </div>
               </div>
             )}
@@ -367,14 +398,17 @@ export default function InboxClient() {
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 bg-gray-50">
               {conversation?.messages.map(msg => (
                 <div key={msg.id} className={cn("flex", msg.direction === "OUTBOUND" ? "justify-end" : "justify-start")}>
-                  <div className="max-w-[70%]">
+                  <div className="max-w-[85%] md:max-w-[70%]">
                     <div className={cn(
                       "px-4 py-2.5 rounded-2xl text-sm leading-relaxed",
                       msg.direction === "OUTBOUND"
                         ? "bg-lofty-600 text-white rounded-br-sm"
                         : "bg-white text-gray-800 shadow-sm rounded-bl-sm border border-gray-100"
                     )}>
-                      {msg.body}
+                      {msg.channel === "email" && msg.subject && (
+                        <p className={cn("text-xs font-semibold mb-1", msg.direction === "OUTBOUND" ? "text-white/80" : "text-gray-500")}>✉️ {msg.subject}</p>
+                      )}
+                      <span className="whitespace-pre-wrap break-words">{msg.body}</span>
                     </div>
                     <div className={cn("flex items-center gap-1 mt-0.5 text-[10px] text-gray-400",
                       msg.direction === "OUTBOUND" ? "justify-end" : "justify-start"
@@ -384,6 +418,8 @@ export default function InboxClient() {
                         <span className="text-green-500">WhatsApp</span>
                       ) : msg.channel === "facebook" ? (
                         <span className="text-purple-500">Messenger</span>
+                      ) : msg.channel === "email" ? (
+                        <span className="text-amber-600">Email</span>
                       ) : (
                         <span className="text-blue-400">SMS</span>
                       )}
@@ -396,9 +432,9 @@ export default function InboxClient() {
 
             <div className="px-4 py-3 border-t border-gray-200 bg-white">
               {/* Channel selector */}
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <span className="text-xs text-gray-500">Enviar via:</span>
-                {(["sms", "whatsapp", "facebook"] as const).map(ch => (
+                {(["sms", "whatsapp", "email", "facebook"] as const).map(ch => (
                   <button
                     key={ch}
                     onClick={() => { setReplyChannel(ch); setSelectedTemplateSid(null); setReplyText("") }}
@@ -407,12 +443,13 @@ export default function InboxClient() {
                       replyChannel === ch
                         ? ch === "whatsapp" ? "bg-green-500 text-white"
                           : ch === "facebook" ? "bg-purple-600 text-white"
+                          : ch === "email" ? "bg-amber-500 text-white"
                           : "bg-blue-500 text-white"
                         : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                     )}
-                    disabled={ch === "facebook" && !conversation?.contact.facebookPsid}
+                    disabled={(ch === "facebook" && !conversation?.contact.facebookPsid) || (ch === "email" && !conversation?.contact.email)}
                   >
-                    {ch === "whatsapp" ? "WhatsApp" : ch === "facebook" ? "Messenger" : "SMS"}
+                    {ch === "whatsapp" ? "WhatsApp" : ch === "facebook" ? "Messenger" : ch === "email" ? "Email" : "SMS"}
                   </button>
                 ))}
               </div>
@@ -485,7 +522,7 @@ export default function InboxClient() {
                 </div>
               )}
               <div className="flex gap-2 items-end">
-                {replyChannel !== "facebook" && (
+                {(replyChannel === "sms" || replyChannel === "whatsapp") && (
                   <label className={cn("flex-shrink-0 p-2.5 rounded-xl border border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors", inboxUploading && "opacity-50 pointer-events-none")}>
                     <input type="file" accept="image/*,video/*" className="hidden"
                       onChange={e => e.target.files?.[0] && handleInboxFileUpload(e.target.files[0])} />
@@ -495,9 +532,13 @@ export default function InboxClient() {
                 <textarea
                   value={replyText}
                   onChange={e => setReplyText(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend() } }}
-                  placeholder={replyChannel === "facebook" ? "Mensaje de Messenger... (Enter para enviar)" : "Escribe un mensaje... (Enter para enviar)"}
-                  rows={2}
+                  onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && replyChannel !== "email") { e.preventDefault(); handleSend() } }}
+                  placeholder={
+                    replyChannel === "facebook" ? "Mensaje de Messenger... (Enter para enviar)"
+                    : replyChannel === "email" ? `Email a ${conversation?.contact.email || ""} — responde en el mismo hilo`
+                    : "Escribe un mensaje... (Enter para enviar)"
+                  }
+                  rows={replyChannel === "email" ? 4 : 2}
                   className="flex-1 resize-none border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lofty-500"
                 />
                 <Button
