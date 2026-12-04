@@ -1,12 +1,50 @@
 // Instagram API with Instagram Login — tokens start with "IGAA" and use graph.instagram.com
+import { prisma } from "@/lib/prisma"
+
 const IG_API = "https://graph.instagram.com/v23.0"
 
 function getToken() {
   return process.env.INSTAGRAM_ACCESS_TOKEN
 }
 
-// Send a DM to an Instagram user
-export async function sendInstagramDM(igUserId: string, text: string): Promise<boolean> {
+/**
+ * Save one Instagram DM (in or out) so it shows in Mensajes. Never throws —
+ * logging must not break the bot. userId is set only for messages Catherine
+ * typed herself (counts as a human touch on Hoy).
+ */
+export async function logInstagramMessage(
+  igsid: string,
+  body: string,
+  direction: "INBOUND" | "OUTBOUND",
+  opts: { status?: string; messageId?: string | null; userId?: string | null; contactId?: string | null } = {},
+): Promise<void> {
+  if (!igsid || !body) return
+  try {
+    const contactId = opts.contactId
+      ?? (await prisma.contact.findFirst({ where: { instagramIgsid: igsid }, select: { id: true } }))?.id
+      ?? null
+    await prisma.instagramMessage.create({
+      data: {
+        igsid, body: body.slice(0, 4000), direction,
+        status: opts.status || (direction === "INBOUND" ? "RECEIVED" : "SENT"),
+        messageId: opts.messageId || null, contactId, userId: opts.userId || null,
+        // Our own outbound messages are never "unread".
+        isRead: direction === "OUTBOUND",
+      },
+    })
+  } catch (e: any) {
+    console.warn("[INSTAGRAM] log message skip:", e?.message)
+  }
+}
+
+// Send a DM to an Instagram user (logged to InstagramMessage unless opts.log === false)
+export async function sendInstagramDM(igUserId: string, text: string, opts: { userId?: string | null; log?: boolean } = {}): Promise<boolean> {
+  const ok = await sendInstagramDMRaw(igUserId, text)
+  if (opts.log !== false) await logInstagramMessage(igUserId, text, "OUTBOUND", { status: ok ? "SENT" : "FAILED", userId: opts.userId })
+  return ok
+}
+
+async function sendInstagramDMRaw(igUserId: string, text: string): Promise<boolean> {
   const token = getToken()
   if (!token) {
     console.warn("[INSTAGRAM] INSTAGRAM_ACCESS_TOKEN not set")
@@ -77,6 +115,8 @@ export async function sendInstagramDMWithQuickReplies(
     })
     const data = await res.json()
     if (!res.ok) console.error("[INSTAGRAM] DM with quick replies error:", data)
+    const opts = quickReplies.map(q => q.title).join(" · ")
+    await logInstagramMessage(igUserId, opts ? `${text}\n[${opts}]` : text, "OUTBOUND", { status: res.ok ? "SENT" : "FAILED" })
     return res.ok
   } catch (e) {
     console.error("[INSTAGRAM] sendDMWithQuickReplies exception:", e)
@@ -141,7 +181,10 @@ export async function publicReplyToComment(commentId: string, text: string): Pro
  * plain DM stays as the fallback for people who already have an open thread.
  */
 export async function sendCommentGreeting(commentId: string, igUserId: string, text: string): Promise<boolean> {
-  if (await replyToComment(commentId, text)) return true
+  if (await replyToComment(commentId, text)) {
+    await logInstagramMessage(igUserId, text, "OUTBOUND")
+    return true
+  }
   return sendInstagramDM(igUserId, text)
 }
 

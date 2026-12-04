@@ -18,7 +18,7 @@ interface Thread {
   lastMessage: string
   lastMessageAt: string
   lastDirection: string
-  channel: "sms" | "whatsapp" | "facebook" | "portal" | "email"
+  channel: "sms" | "whatsapp" | "facebook" | "portal" | "email" | "instagram"
   unread: boolean
 }
 
@@ -26,15 +26,16 @@ interface Message {
   id: string
   body: string
   direction: "INBOUND" | "OUTBOUND"
-  channel: "sms" | "whatsapp" | "facebook" | "email"
+  channel: "sms" | "whatsapp" | "facebook" | "email" | "instagram"
   subject?: string
   createdAt: string
   status: string
 }
 
 interface ConversationData {
-  contact: { id: string; firstName: string; lastName: string; phone: string | null; leadScore: number; status: string; email?: string | null; facebookPsid?: string | null }
+  contact: { id: string; firstName: string; lastName: string; phone: string | null; leadScore: number; status: string; email?: string | null; facebookPsid?: string | null; instagramIgsid?: string | null }
   messages: Message[]
+  instagramWindowOpen?: boolean
 }
 
 const CHANNEL_TABS = [
@@ -42,6 +43,7 @@ const CHANNEL_TABS = [
   { id: "sms", label: "SMS" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "facebook", label: "Messenger" },
+  { id: "instagram", label: "Instagram" },
   { id: "email", label: "Email" },
   { id: "portal", label: "Portal" },
 ]
@@ -55,7 +57,7 @@ function MessengerIcon({ className }: { className?: string }) {
   )
 }
 
-type ReplyChannel = "sms" | "whatsapp" | "facebook" | "email"
+type ReplyChannel = "sms" | "whatsapp" | "facebook" | "email" | "instagram"
 
 export default function InboxClient() {
   const searchParams = useSearchParams()
@@ -74,6 +76,7 @@ export default function InboxClient() {
   const [unreadFb, setUnreadFb] = useState(0)
   const [unreadPortal, setUnreadPortal] = useState(0)
   const [unreadEmail, setUnreadEmail] = useState(0)
+  const [unreadIg, setUnreadIg] = useState(0)
   const [inboxMediaUrl, setInboxMediaUrl] = useState("")
   const [inboxUploading, setInboxUploading] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -89,6 +92,7 @@ export default function InboxClient() {
       setUnreadFb(data.unreadFb || 0)
       setUnreadPortal(data.unreadPortal || 0)
       setUnreadEmail(data.unreadEmail || 0)
+      setUnreadIg(data.unreadIg || 0)
     } catch {
       toast({ title: "Error cargando mensajes", variant: "destructive" })
     } finally {
@@ -112,7 +116,7 @@ export default function InboxClient() {
   const markAllRead = useCallback(async () => {
     await fetch("/api/inbox", { method: "PATCH" }).catch(() => {})
     setThreads(prev => prev.map(t => ({ ...t, unread: false })))
-    setUnreadSms(0); setUnreadWa(0); setUnreadFb(0); setUnreadPortal(0); setUnreadEmail(0)
+    setUnreadSms(0); setUnreadWa(0); setUnreadFb(0); setUnreadPortal(0); setUnreadEmail(0); setUnreadIg(0)
     fetchThreads()
   }, [fetchThreads])
 
@@ -124,7 +128,7 @@ export default function InboxClient() {
     const cid = searchParams.get("contact")
     const via = searchParams.get("via")
     if (cid) setSelectedContact(cid)
-    if (via === "sms" || via === "whatsapp" || via === "email" || via === "facebook") setReplyChannel(via)
+    if (via === "sms" || via === "whatsapp" || via === "email" || via === "facebook" || via === "instagram") setReplyChannel(via)
   }, [searchParams])
   useEffect(() => {
     if (selectedContact) fetchConversation(selectedContact)
@@ -200,7 +204,7 @@ export default function InboxClient() {
             <button onClick={fetchThreads} className="p-1 hover:bg-gray-100 rounded" title="Actualizar">
               <RefreshCw className="w-4 h-4 text-gray-500" />
             </button>
-            {(unreadSms + unreadWa + unreadFb + unreadPortal + unreadEmail) > 0 && (
+            {(unreadSms + unreadWa + unreadFb + unreadPortal + unreadEmail + unreadIg) > 0 && (
               <button
                 onClick={markAllRead}
                 className="ml-auto text-xs text-lofty-600 hover:text-lofty-800 hover:underline whitespace-nowrap"
@@ -233,6 +237,9 @@ export default function InboxClient() {
                 )}
                 {tab.id === "facebook" && unreadFb > 0 && (
                   <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadFb}</span>
+                )}
+                {tab.id === "instagram" && unreadIg > 0 && (
+                  <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadIg}</span>
                 )}
                 {tab.id === "email" && unreadEmail > 0 && (
                   <span className="ml-1 bg-red-500 text-white rounded-full text-[10px] px-1">{unreadEmail}</span>
@@ -316,6 +323,10 @@ export default function InboxClient() {
                       <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-purple-600 rounded-full flex items-center justify-center">
                         <MessengerIcon className="w-2.5 h-2.5 text-white" />
                       </span>
+                    ) : thread.channel === "instagram" ? (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-pink-500 rounded-full flex items-center justify-center text-white text-[7px] font-bold">
+                        IG
+                      </span>
                     ) : thread.channel === "email" ? (
                       <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-amber-500 rounded-full flex items-center justify-center">
                         <Mail className="w-2 h-2 text-white" />
@@ -355,7 +366,7 @@ export default function InboxClient() {
           <div className="flex-1 flex items-center justify-center flex-col gap-3 text-gray-300">
             <MessageSquare className="w-16 h-16" />
             <p className="text-lg font-medium">Selecciona una conversación</p>
-            <p className="text-sm">SMS, WhatsApp, Messenger, Email y Portal en un solo lugar</p>
+            <p className="text-sm">SMS, WhatsApp, Messenger, Instagram, Email y Portal en un solo lugar</p>
           </div>
         ) : (
           <>
@@ -418,6 +429,8 @@ export default function InboxClient() {
                         <span className="text-green-500">WhatsApp</span>
                       ) : msg.channel === "facebook" ? (
                         <span className="text-purple-500">Messenger</span>
+                      ) : msg.channel === "instagram" ? (
+                        <span className="text-pink-500">Instagram</span>
                       ) : msg.channel === "email" ? (
                         <span className="text-amber-600">Email</span>
                       ) : (
@@ -434,7 +447,7 @@ export default function InboxClient() {
               {/* Channel selector */}
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <span className="text-xs text-gray-500">Enviar via:</span>
-                {(["sms", "whatsapp", "email", "facebook"] as const).map(ch => (
+                {(["sms", "whatsapp", "email", "facebook", "instagram"] as const).map(ch => (
                   <button
                     key={ch}
                     onClick={() => { setReplyChannel(ch); setSelectedTemplateSid(null); setReplyText("") }}
@@ -444,12 +457,13 @@ export default function InboxClient() {
                         ? ch === "whatsapp" ? "bg-green-500 text-white"
                           : ch === "facebook" ? "bg-purple-600 text-white"
                           : ch === "email" ? "bg-amber-500 text-white"
+                          : ch === "instagram" ? "bg-pink-500 text-white"
                           : "bg-blue-500 text-white"
                         : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                     )}
-                    disabled={(ch === "facebook" && !conversation?.contact.facebookPsid) || (ch === "email" && !conversation?.contact.email)}
+                    disabled={(ch === "facebook" && !conversation?.contact.facebookPsid) || (ch === "email" && !conversation?.contact.email) || (ch === "instagram" && !conversation?.contact.instagramIgsid)}
                   >
-                    {ch === "whatsapp" ? "WhatsApp" : ch === "facebook" ? "Messenger" : ch === "email" ? "Email" : "SMS"}
+                    {ch === "whatsapp" ? "WhatsApp" : ch === "facebook" ? "Messenger" : ch === "email" ? "Email" : ch === "instagram" ? "Instagram" : "SMS"}
                   </button>
                 ))}
               </div>
@@ -515,6 +529,15 @@ export default function InboxClient() {
                 </div>
               )}
 
+              {replyChannel === "instagram" && conversation?.contact.instagramIgsid && !conversation?.instagramWindowOpen && (
+                <div className="mb-2 p-2.5 bg-pink-50 border border-pink-200 rounded-xl">
+                  <p className="text-xs text-pink-800">
+                    Instagram solo deja responder dentro de <strong>24 horas</strong> desde su último mensaje, y ya pasaron.
+                    Si no se entrega, usa SMS, WhatsApp o email.
+                  </p>
+                </div>
+              )}
+
               {inboxMediaUrl && (
                 <div className="flex items-center gap-2 bg-blue-50 rounded-xl px-3 py-2 text-xs text-blue-700 mb-2">
                   📎 <span className="truncate flex-1">{inboxMediaUrl}</span>
@@ -535,6 +558,7 @@ export default function InboxClient() {
                   onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && replyChannel !== "email") { e.preventDefault(); handleSend() } }}
                   placeholder={
                     replyChannel === "facebook" ? "Mensaje de Messenger... (Enter para enviar)"
+                    : replyChannel === "instagram" ? "Mensaje de Instagram... (Enter para enviar)"
                     : replyChannel === "email" ? `Email a ${conversation?.contact.email || ""} — responde en el mismo hilo`
                     : "Escribe un mensaje... (Enter para enviar)"
                   }
@@ -546,7 +570,9 @@ export default function InboxClient() {
                   disabled={sending || !replyText.trim()}
                   className={cn(
                     "self-end px-4",
-                    replyChannel === "facebook" ? "bg-purple-600 hover:bg-purple-700" : "bg-lofty-600 hover:bg-lofty-700"
+                    replyChannel === "facebook" ? "bg-purple-600 hover:bg-purple-700"
+                      : replyChannel === "instagram" ? "bg-pink-500 hover:bg-pink-600"
+                      : "bg-lofty-600 hover:bg-lofty-700"
                   )}
                 >
                   <Send className="w-4 h-4" />

@@ -21,7 +21,7 @@ const SOURCE: Record<string, string> = {
   ZILLOW: "Zillow", IMPORT: "una lista importada", WEBINAR: "el webinar", OPEN_HOUSE: "un open house",
 }
 
-const CH: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", email: "email" }
+const CH: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", instagram: "Instagram", email: "email" }
 
 function money(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M`
@@ -53,7 +53,7 @@ export async function buildContactSummary(contactId: string): Promise<ContactSum
   })
   if (!contact) return null
 
-  const [webinar, sms, wa, fb, mail, lastTouch, callCount, plan, appt] = await Promise.all([
+  const [webinar, sms, wa, fb, ig, mail, lastTouch, callCount, plan, appt] = await Promise.all([
     prisma.webinarRegistration.findFirst({
       where: { contactId }, orderBy: { createdAt: "desc" },
       select: { attended: true, watchedPct: true, replayPct: true },
@@ -61,6 +61,7 @@ export async function buildContactSummary(contactId: string): Promise<ContactSum
     prisma.sMSMessage.findFirst({ where: { contactId, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { body: true, createdAt: true } }),
     prisma.whatsAppMessage.findFirst({ where: { contactId, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { body: true, createdAt: true } }),
     prisma.facebookMessage.findFirst({ where: { contactId, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { body: true, createdAt: true } }),
+    prisma.instagramMessage.findFirst({ where: { contactId, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { body: true, createdAt: true } }),
     prisma.email.findFirst({ where: { contactId, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { subject: true, createdAt: true } }),
     prisma.activity.findFirst({ where: { contactId, ...HUMAN_TOUCH }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
     // Calls Catherine made herself (log-call / Hoy). Dialer calls count too.
@@ -112,6 +113,7 @@ export async function buildContactSummary(contactId: string): Promise<ContactSum
     sms ? { ch: "sms", text: sms.body, at: sms.createdAt } : null,
     wa ? { ch: "whatsapp", text: wa.body, at: wa.createdAt } : null,
     fb ? { ch: "facebook", text: fb.body, at: fb.createdAt } : null,
+    ig ? { ch: "instagram", text: ig.body, at: ig.createdAt } : null,
     mail ? { ch: "email", text: mail.subject, at: mail.createdAt } : null,
   ].filter((x): x is { ch: string; text: string; at: Date } => x !== null)
   const lastIn = inbound.sort((a, b) => b.at.getTime() - a.at.getTime())[0]

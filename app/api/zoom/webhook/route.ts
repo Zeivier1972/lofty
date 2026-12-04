@@ -73,9 +73,15 @@ export async function POST(req: Request) {
         const stampRaw = event.endsWith("joined") ? p.join_time : p.leave_time
         const at = stampRaw ? new Date(stampRaw) : new Date()
 
+        // Guests not signed in to Zoom send no email; their display name
+        // (pre-filled by the personal join link) is the fallback match.
+        const name: string | null = (p.user_name || "").trim() || null
         const matched = event.endsWith("joined")
-          ? await recordJoin({ zoomMeetingId: meetingId, email, at })
-          : await recordLeave({ zoomMeetingId: meetingId, email, at })
+          ? await recordJoin({ zoomMeetingId: meetingId, email, name, at })
+          : await recordLeave({ zoomMeetingId: meetingId, email, name, at })
+        if (!matched && event.endsWith("joined")) {
+          console.log(`[zoom/webhook] unmatched participant in ${meetingId}: ${email ? "email given" : "no email"}, name "${(name || "").slice(0, 40)}"`)
+        }
 
         return NextResponse.json({ ok: true, event, matched })
       }

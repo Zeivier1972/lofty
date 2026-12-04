@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma"
 import { detectKeyword, deliverLeadMagnet } from "@/lib/lead-magnet-delivery"
 import {
   sendInstagramDM, replyToComment, verifyWebhookToken, sendCommentGreeting, publicReplyToComment,
-  extractEmail, extractPhone, isOptOut, getInstagramUserProfile,
+  extractEmail, extractPhone, isOptOut, getInstagramUserProfile, logInstagramMessage,
 } from "@/lib/instagram"
 import { detectProject, projectReply } from "@/lib/projects"
 import { handleCommentKeyword, handleOtherComment, postContextFor } from "@/lib/comment-keywords"
@@ -257,6 +257,9 @@ export async function POST(req: Request) {
         const accountId = process.env.INSTAGRAM_ACCOUNT_ID
 
         if (!igUserId || igUserId === accountId || msg.message?.is_echo || !text) continue
+
+        // Keep every DM for Mensajes (Catherine reads and answers them there).
+        await logInstagramMessage(igUserId, text, "INBOUND", { messageId: msg.message?.mid })
 
         // Sofía paused for this person (Catherine took over): ring Catherine's
         // bell, but no bot, no project link, no AI reply.

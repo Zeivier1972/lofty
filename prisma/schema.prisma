@@ -197,6 +197,8 @@ model PipelineLead {
   probability   Int?
   expectedClose DateTime?
   notes         String?
+  // Commission % for this deal; null = the default from Setting pipeline_commission_pct (3%).
+  commissionPct Float?
   priority      String        @default("MEDIUM")
   enteredAt     DateTime      @default(now())
   createdAt     DateTime      @default(now())
@@ -723,6 +725,25 @@ model DialerCall {
 }
 
 // ─── Instagram Lead Bot ───────────────────────────────────────────────────────
+
+// Every Instagram DM in and out, so Catherine can read and answer them in Mensajes.
+// contactId is filled when the sender is already a contact (Contact.instagramIgsid);
+// the inbox also resolves it by igsid at read time for people linked later.
+model InstagramMessage {
+  id        String   @id @default(cuid())
+  igsid     String
+  body      String
+  direction String   @default("INBOUND")
+  status    String   @default("SENT")
+  messageId String?
+  contactId String?
+  userId    String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([igsid])
+  @@index([contactId])
+}
 
 model InstagramConversation {
   id              String   @id @default(cuid())

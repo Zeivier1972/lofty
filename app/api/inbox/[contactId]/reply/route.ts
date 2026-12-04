@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { sendSMS, sendWhatsApp, sendWhatsAppTemplate, toE164 } from "@/lib/sms"
 import { sendFacebookMessage } from "@/lib/facebook"
+import { sendInstagramDM } from "@/lib/instagram"
 import { sendEmail, wrapEmail } from "@/lib/email"
 
 export async function POST(req: Request, { params }: { params: { contactId: string } }) {
@@ -16,9 +17,29 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
 
   const contact = await prisma.contact.findUnique({
     where: { id: params.contactId },
-    select: { id: true, phone: true, email: true, firstName: true, lastName: true, facebookPsid: true },
+    select: { id: true, phone: true, email: true, firstName: true, lastName: true, facebookPsid: true, instagramIgsid: true },
   })
   if (!contact) return NextResponse.json({ error: "Contact not found" }, { status: 404 })
+
+  // ── Instagram DM ────────────────────────────────────────────────────────────
+  if (channel === "instagram") {
+    if (!contact.instagramIgsid) {
+      return NextResponse.json({ error: "Este contacto no tiene Instagram vinculado" }, { status: 400 })
+    }
+    const ok = await sendInstagramDM(contact.instagramIgsid, message.trim(), { userId: (session.user?.id as string) || null })
+    if (!ok) {
+      return NextResponse.json({
+        error: "Instagram no lo entregó. Solo se puede responder dentro de 24 horas desde su último mensaje — usa SMS, WhatsApp o email.",
+      }, { status: 502 })
+    }
+    await Promise.all([
+      prisma.activity.create({
+        data: { type: "INSTAGRAM", title: "Mensaje enviado por Instagram", description: message.slice(0, 120), contactId: contact.id, userId: session.user?.id as string },
+      }),
+      prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
+    ])
+    return NextResponse.json({ success: true })
+  }
 
   // ── Email ───────────────────────────────────────────────────────────────────
   if (channel === "email") {

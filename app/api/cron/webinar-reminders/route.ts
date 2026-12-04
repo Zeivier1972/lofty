@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma"
 import { sendEmail } from "@/lib/email"
 import { sendSMS, toE164 } from "@/lib/sms"
 import { createMeeting, zoomConfigured } from "@/lib/zoom"
-import { ATTENDED_PCT_THRESHOLD, replayWatchUrl } from "@/lib/webinar"
+import { ATTENDED_PCT_THRESHOLD, replayWatchUrl, personalJoinUrl, reconcileAttendance } from "@/lib/webinar"
 import { ensureWeeklyWebinars } from "@/lib/webinar-recurrence"
 import { whenFor } from "@/lib/appointment-message"
 import { enrollContactInPlanByName } from "@/lib/lead-ingest"
@@ -40,6 +40,39 @@ async function enrollAfterWebinar(contactId: string, attended: boolean) {
   } else if (!active.length) {
     await enrollContactInPlanByName(contactId, WEBINAR_NOSHOW_PLAN)
   }
+}
+
+async function reconcilePastWebinarsOnce(now: number, notes: string[]) {
+  const MARKER = "migration_webinar_attendance_reconcile_v1"
+  if (await prisma.setting.findUnique({ where: { key: MARKER } })) return
+  const past = await prisma.webinar.findMany({
+    where: {
+      zoomMeetingId: { not: null },
+      status: { not: "CANCELLED" },
+      startsAt: { gte: new Date(now - 60 * 86400000), lte: new Date(now - 3 * 3600000) },
+    },
+    select: { id: true, title: true, zoomMeetingId: true, startsAt: true, durationMins: true },
+  })
+  let participants = 0, matched = 0
+  const fixed = new Set<string>()
+  for (const w of past) {
+    const rec = await reconcileAttendance(w)
+    participants += rec.participants
+    matched += rec.matched
+    rec.newlyAttended.forEach(id => fixed.add(id))
+  }
+  let stopped = 0
+  if (fixed.size) {
+    const res = await prisma.smartPlanEnrollment.updateMany({
+      where: { contactId: { in: Array.from(fixed) }, status: "ACTIVE", plan: { name: { startsWith: WEBINAR_NOSHOW_PLAN } } },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    })
+    stopped = res.count
+  }
+  const summary = `webinars=${past.length} zoomParticipants=${participants} matched=${matched} newlyAttended=${fixed.size} noShowPlansStopped=${stopped}`
+  console.log(`[webinar-reminders] past attendance reconcile: ${summary}`)
+  notes.push(`Revisión de asistencia pasada: ${summary}`)
+  await prisma.setting.create({ data: { key: MARKER, value: summary } })
 }
 
 /**
@@ -148,7 +181,7 @@ export async function GET(req: Request) {
     select: {
       id: true, slug: true, title: true, startsAt: true, zoomJoinUrl: true,
       registrations: {
-        select: { id: true, email: true, firstName: true, phone: true, lastStage: true, contactId: true },
+        select: { id: true, email: true, firstName: true, phone: true, lastStage: true, contactId: true, watchToken: true },
       },
     },
   })
@@ -164,10 +197,13 @@ export async function GET(req: Request) {
       : null
     if (!stage) continue
 
-    const joinUrl = w.zoomJoinUrl || `${BASE}/webinar/${w.slug}`
+    const publicJoin = w.zoomJoinUrl || `${BASE}/webinar/${w.slug}`
 
     for (const r of w.registrations) {
       if (alreadyPast(r.lastStage, stage)) continue
+      // Personal link: opens Zoom with their name filled in, which is how a
+      // guest who is not signed in to Zoom gets counted as attending.
+      const joinUrl = w.zoomJoinUrl ? personalJoinUrl(r.watchToken, publicJoin) : publicJoin
       const first = (r.firstName || "").split(" ")[0] || "Hola"
       // Miami time, plus their own when the phone says they are abroad.
       const when = whenFor(w.startsAt, r.phone)
@@ -226,13 +262,24 @@ export async function GET(req: Request) {
   // Split by what they actually did. Someone who watched past the threshold
   // gets asked for a call; a no-show gets the replay instead of a pitch. Runs
   // from 30 minutes after the end so the recording has a moment to land.
+  // One time: re-check the last 60 days of webinars against Zoom's report.
+  // Until now guests who were not signed in to Zoom could never be matched, so
+  // past attendees were treated as no-shows. Anyone found is taken out of the
+  // "No asistió" plan. They are not put into the "Asistió" plan: its messages
+  // say "gracias por venir hoy" and would arrive days late.
+  try {
+    await reconcilePastWebinarsOnce(now, notes)
+  } catch (e: any) {
+    console.error("[webinar-reminders] past reconcile failed:", e)
+  }
+
   const justEnded = await prisma.webinar.findMany({
     where: {
       startsAt: { gte: new Date(now - 7 * 86400000), lte: new Date(now) },
       status: { in: ["ENDED", "LIVE", "SCHEDULED"] },
     },
     select: {
-      id: true, slug: true, title: true, startsAt: true, durationMins: true, replayUrl: true, series: true,
+      id: true, slug: true, title: true, startsAt: true, durationMins: true, replayUrl: true, series: true, zoomMeetingId: true,
       registrations: {
         // `lastStage` is null for anyone who never got a reminder — someone who
         // registered ten minutes before the start, or whose email bounced. SQL
@@ -256,6 +303,28 @@ export async function GET(req: Request) {
     // session from last week). If the job missed the window — it was never
     // scheduled until now, or it was down — skip rather than send late.
     if (now > endedAt + 24 * 3600000) continue
+    if (!w.registrations.length) continue
+
+    // Before deciding "asistió / no asistió", credit anyone Zoom's participant
+    // report shows but the live webhooks could not match. Runs only while
+    // follow-ups are still pending, so once per session in practice.
+    try {
+      const rec = await reconcileAttendance(w)
+      if (rec.participants) {
+        notes.push(`Asistencia "${w.title}": ${rec.participants} en Zoom, ${rec.matched} identificados, ${rec.newlyAttended.length} corregidos`)
+        const fresh = await prisma.webinarRegistration.findMany({
+          where: { id: { in: w.registrations.map(r => r.id) } },
+          select: { id: true, attended: true, watchedPct: true },
+        })
+        const byId = new Map(fresh.map(f => [f.id, f]))
+        for (const r of w.registrations) {
+          const f = byId.get(r.id)
+          if (f) { r.attended = f.attended; r.watchedPct = f.watchedPct }
+        }
+      }
+    } catch (e: any) {
+      console.error("[webinar-reminders] attendance reconcile failed:", e)
+    }
 
     // Which recording this follow-up can honestly point at.
     //

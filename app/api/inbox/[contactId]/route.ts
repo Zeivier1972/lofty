@@ -29,11 +29,16 @@ export async function GET(req: Request, { params }: { params: { contactId: strin
 
   const contact = await prisma.contact.findUnique({
     where: { id: contactId },
-    select: { id: true, firstName: true, lastName: true, phone: true, email: true, leadScore: true, status: true, facebookPsid: true },
+    select: { id: true, firstName: true, lastName: true, phone: true, email: true, leadScore: true, status: true, facebookPsid: true, instagramIgsid: true },
   })
   if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const [smsMessages, waMessages, fbMessages, emails] = await Promise.all([
+  // Instagram DMs by contact, or by their Instagram id (written before they were linked)
+  const igWhere = contact.instagramIgsid
+    ? { OR: [{ contactId }, { igsid: contact.instagramIgsid }] }
+    : { contactId }
+
+  const [smsMessages, waMessages, fbMessages, emails, igMessages] = await Promise.all([
     prisma.sMSMessage.findMany({ where: { contactId }, orderBy: { createdAt: "asc" }, take: 200 }),
     prisma.whatsAppMessage.findMany({ where: { contactId }, orderBy: { createdAt: "asc" }, take: 200 }),
     prisma.facebookMessage.findMany({ where: { contactId }, orderBy: { createdAt: "asc" }, take: 200 }),
@@ -44,12 +49,14 @@ export async function GET(req: Request, { params }: { params: { contactId: strin
       select: { id: true, subject: true, body: true, direction: true, status: true, createdAt: true },
       orderBy: { createdAt: "desc" }, take: 50,
     }),
+    prisma.instagramMessage.findMany({ where: igWhere, orderBy: { createdAt: "desc" }, take: 200 }),
   ])
 
   const messages = [
     ...smsMessages.map(m => ({ ...m, channel: "sms" })),
     ...waMessages.map(m => ({ ...m, channel: "whatsapp" })),
     ...fbMessages.map(m => ({ ...m, channel: "facebook" })),
+    ...igMessages.map(m => ({ ...m, channel: "instagram" })),
     ...emails.map(m => ({
       id: m.id, direction: m.direction, status: m.status, createdAt: m.createdAt,
       subject: m.subject, body: emailText(m.body), channel: "email",
@@ -63,7 +70,12 @@ export async function GET(req: Request, { params }: { params: { contactId: strin
     prisma.facebookMessage.updateMany({ where: { contactId, direction: "INBOUND", isRead: false }, data: { isRead: true } }),
     prisma.portalMessage.updateMany({ where: { contactId, fromClient: true, isRead: false }, data: { isRead: true } }),
     prisma.email.updateMany({ where: { contactId, direction: "INBOUND", status: "RECEIVED" }, data: { status: "READ" } }),
+    prisma.instagramMessage.updateMany({ where: { ...igWhere, direction: "INBOUND", isRead: false }, data: { isRead: true, contactId } }),
   ]).catch(() => {})
 
-  return NextResponse.json({ contact, messages })
+  // Instagram only lets a business answer within 24h of the person's last message.
+  const lastIgIn = igMessages.find(m => m.direction === "INBOUND")
+  const instagramWindowOpen = !!lastIgIn && Date.now() - new Date(lastIgIn.createdAt).getTime() < 24 * 3600 * 1000
+
+  return NextResponse.json({ contact, messages, instagramWindowOpen })
 }

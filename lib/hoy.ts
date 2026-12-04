@@ -29,7 +29,7 @@ export const HUMAN_TOUCH = {
   OR: [
     { type: "HOY_DONE" },
     { type: "CALL", title: { startsWith: "Llamada (" } },
-    { type: { in: ["SMS", "WHATSAPP", "FACEBOOK", "EMAIL_SENT", "TASK_COMPLETED"] }, userId: { not: null } },
+    { type: { in: ["SMS", "WHATSAPP", "FACEBOOK", "INSTAGRAM", "EMAIL_SENT", "TASK_COMPLETED"] }, userId: { not: null } },
   ],
 }
 
@@ -50,7 +50,7 @@ const clip = (s: string, n = 70) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t
 }
 
-const CHANNEL_LABEL: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", email: "email" }
+const CHANNEL_LABEL: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", instagram: "Instagram", email: "email" }
 
 export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   const now = new Date()
@@ -67,7 +67,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
     source: true, doNotText: true, createdAt: true, leadScore: true,
   } as const
 
-  const [newLeads, sms, wa, fb, mail, hotScore, hotAlerts, webinarAttended, tasks, appts] = await Promise.all([
+  const [newLeads, sms, wa, fb, ig, mail, hotScore, hotAlerts, webinarAttended, tasks, appts] = await Promise.all([
     prisma.contact.findMany({
       where: {
         isArchived: false, createdAt: { gte: newSince }, activities: { none: HUMAN_TOUCH },
@@ -81,6 +81,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
     prisma.sMSMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
     prisma.whatsAppMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
     prisma.facebookMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
+    prisma.instagramMessage.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, body: true, createdAt: true } }),
     prisma.email.findMany({ where: { direction: "INBOUND", createdAt: { gte: replySince }, contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 100, select: { contactId: true, subject: true, createdAt: true } }),
     prisma.contact.findMany({
       where: {
@@ -148,6 +149,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   consider("sms", sms.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
   consider("whatsapp", wa.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
   consider("facebook", fb.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
+  consider("instagram", ig.map(m => ({ contactId: m.contactId, text: m.body, createdAt: m.createdAt })))
   consider("email", mail.map(m => ({ contactId: m.contactId, text: m.subject, createdAt: m.createdAt })))
 
   const replyIds = Array.from(latestReply.keys()).filter(id => !seen.has(id))
