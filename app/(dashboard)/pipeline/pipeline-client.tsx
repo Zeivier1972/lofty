@@ -21,12 +21,17 @@ import { useToast } from "@/components/ui/use-toast"
 import HelpPanel from "@/components/help-panel"
 
 // Estimated commission shown on cards and column totals. A rough guide for
-// "where is money stuck", not accounting — set NEXT_PUBLIC_PIPELINE_COMMISSION_PCT to change.
-const COMMISSION_PCT = Number(process.env.NEXT_PUBLIC_PIPELINE_COMMISSION_PCT) || 3
+// "where is money stuck", not accounting. The default % (usually 3) is edited
+// in the pipeline header; a deal can override it in its edit panel.
+const pctOf = (lead: any, defaultPct: number): number =>
+  lead.commissionPct != null && lead.commissionPct > 0 ? lead.commissionPct : defaultPct
+const commissionOf = (lead: any, defaultPct: number): number =>
+  (lead.value || 0) * pctOf(lead, defaultPct) / 100
 
 interface PipelineClientProps {
   pipeline: any
   allPipelines: any[]
+  defaultCommissionPct?: number
 }
 
 function ManageStages({
@@ -326,8 +331,9 @@ function arrivalLabel(date: string | null | undefined): string | null {
   return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
-function LeadEditPanel({ lead, onClose, onSaved }: {
+function LeadEditPanel({ lead, defaultPct, onClose, onSaved }: {
   lead: any
+  defaultPct: number
   onClose: () => void
   onSaved: (updated: any) => void
 }) {
@@ -336,9 +342,15 @@ function LeadEditPanel({ lead, onClose, onSaved }: {
   const [probability, setProbability] = useState<string>(lead.probability != null ? String(lead.probability) : "")
   const [expectedClose, setExpectedClose] = useState<string>(lead.expectedClose ? lead.expectedClose.slice(0, 10) : "")
   const [notes, setNotes] = useState<string>(lead.notes || "")
+  const [commissionPct, setCommissionPct] = useState<string>(lead.commissionPct != null ? String(lead.commissionPct) : "")
   const [saving, setSaving] = useState(false)
 
   const handleSave = async () => {
+    const pctNum = commissionPct.trim() !== "" ? Number(commissionPct) : null
+    if (pctNum != null && (!Number.isFinite(pctNum) || pctNum <= 0 || pctNum > 20)) {
+      toast({ title: "Comisión: usa un % entre 0.1 y 20, o déjalo vacío", variant: "destructive" })
+      return
+    }
     setSaving(true)
     try {
       const res = await fetch(`/api/pipeline/leads/${lead.id}`, {
@@ -349,6 +361,7 @@ function LeadEditPanel({ lead, onClose, onSaved }: {
           probability: probability !== "" ? Number(probability) : null,
           expectedClose: expectedClose ? new Date(expectedClose).toISOString() : null,
           notes: notes || null,
+          commissionPct: pctNum,
         }),
       })
       if (!res.ok) throw new Error()
@@ -358,6 +371,7 @@ function LeadEditPanel({ lead, onClose, onSaved }: {
         probability: probability !== "" ? Number(probability) : null,
         expectedClose: expectedClose ? new Date(expectedClose).toISOString() : null,
         notes: notes || null,
+        commissionPct: pctNum,
       })
       toast({ title: "Deal updated" })
       onClose()
@@ -409,6 +423,24 @@ function LeadEditPanel({ lead, onClose, onSaved }: {
                 placeholder="0"
                 className="w-full border border-gray-300 rounded-xl pl-9 pr-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Comisión %</label>
+            <div className="flex items-center gap-2 mt-1">
+              <input
+                type="number" step="0.1" min="0" max="20"
+                value={commissionPct}
+                onChange={e => setCommissionPct(e.target.value)}
+                placeholder={`${defaultPct} (normal)`}
+                className="w-32 border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+              <span className="text-xs text-gray-500">
+                {value !== "" && Number(value) > 0
+                  ? `≈ ${formatCurrency(Number(value) * (commissionPct.trim() !== "" && Number(commissionPct) > 0 ? Number(commissionPct) : defaultPct) / 100)}`
+                  : "Vacío = tu % normal"}
+              </span>
             </div>
           </div>
 
@@ -466,8 +498,27 @@ function LeadEditPanel({ lead, onClose, onSaved }: {
   )
 }
 
-export default function PipelineClient({ pipeline, allPipelines }: PipelineClientProps) {
+export default function PipelineClient({ pipeline, allPipelines, defaultCommissionPct = 3 }: PipelineClientProps) {
   const { toast } = useToast()
+  const [defaultPct, setDefaultPct] = useState<number>(defaultCommissionPct)
+  const [editingPct, setEditingPct] = useState(false)
+  const [pctDraft, setPctDraft] = useState(String(defaultCommissionPct))
+  const saveDefaultPct = async () => {
+    const n = Number(pctDraft)
+    if (!Number.isFinite(n) || n <= 0 || n > 20) {
+      toast({ title: "Usa un % entre 0.1 y 20", variant: "destructive" })
+      return
+    }
+    const res = await fetch("/api/pipeline/commission", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pct: n }),
+    }).catch(() => null)
+    if (!res?.ok) { toast({ title: "No se pudo guardar la comisión", variant: "destructive" }); return }
+    const data = await res.json()
+    setDefaultPct(data.pct)
+    setPctDraft(String(data.pct))
+    setEditingPct(false)
+    toast({ title: `Comisión normal: ${data.pct}%` })
+  }
   const [stages, setStages] = useState(pipeline?.stages || [])
   const [dragging, setDragging] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
@@ -591,6 +642,8 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
 
   const totalValue = stages.reduce((sum: number, stage: any) =>
     sum + stage.leads.reduce((s: number, l: any) => s + (l.value || 0), 0), 0)
+  const totalCommission = stages.reduce((sum: number, stage: any) =>
+    sum + stage.leads.reduce((s: number, l: any) => s + commissionOf(l, defaultPct), 0), 0)
   const totalLeads = stages.reduce((sum: number, stage: any) => sum + stage.leads.length, 0)
 
   const handleDragStart = (e: React.DragEvent, leadId: string) => {
@@ -661,7 +714,26 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
             </Button>
           </div>
           <p className="text-gray-500 text-sm mt-0.5">
-            {totalLeads} leads · {formatCurrency(totalValue)} en negocios · ≈ {formatCurrency(totalValue * COMMISSION_PCT / 100)} en comisiones
+            {totalLeads} leads · {formatCurrency(totalValue)} en negocios · ≈ {formatCurrency(totalCommission)} en comisiones
+            {" · "}
+            {editingPct ? (
+              <span className="inline-flex items-center gap-1">
+                <input
+                  type="number" step="0.1" min="0" max="20" autoFocus
+                  value={pctDraft}
+                  onChange={e => setPctDraft(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter") saveDefaultPct(); if (e.key === "Escape") { setEditingPct(false); setPctDraft(String(defaultPct)) } }}
+                  className="w-16 border border-gray-300 rounded px-1.5 py-0.5 text-xs"
+                  aria-label="Comisión normal en porcentaje"
+                />%
+                <button onClick={saveDefaultPct} className="text-xs text-indigo-600 font-medium hover:underline">Guardar</button>
+                <button onClick={() => { setEditingPct(false); setPctDraft(String(defaultPct)) }} className="text-xs text-gray-400 hover:underline">Cancelar</button>
+              </span>
+            ) : (
+              <button onClick={() => setEditingPct(true)} className="text-indigo-600 hover:underline" title="Cambiar tu comisión normal">
+                comisión {defaultPct}% ✏️
+              </button>
+            )}
           </p>
         </div>
         <div className="flex gap-2 items-center">
@@ -755,12 +827,13 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
       <div className="flex gap-3 mb-5 overflow-x-auto pb-2">
         {stages.map((stage: any) => {
           const stageValue = stage.leads.reduce((s: number, l: any) => s + (l.value || 0), 0)
+          const stageCommission = stage.leads.reduce((s: number, l: any) => s + commissionOf(l, defaultPct), 0)
           return (
             <div key={stage.id} className="flex-shrink-0 bg-white rounded-lg border border-gray-200 px-3 py-2 flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: stage.color }} />
               <div>
                 <p className="text-xs font-medium text-gray-700">{stage.name}</p>
-                <p className="text-xs text-gray-400">{stage.leads.length} leads · {formatCurrency(stageValue)}{stageValue > 0 && <span className="text-green-700"> · ≈ {formatCurrency(stageValue * COMMISSION_PCT / 100)}</span>}</p>
+                <p className="text-xs text-gray-400">{stage.leads.length} leads · {formatCurrency(stageValue)}{stageValue > 0 && <span className="text-green-700"> · ≈ {formatCurrency(stageCommission)}</span>}</p>
               </div>
             </div>
           )
@@ -925,8 +998,8 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
                           <DollarSign className="w-3.5 h-3.5 text-gray-400" />
                           {formatCurrency(lead.value)}
                         </span>
-                        <span className="text-xs font-semibold text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title={`Comisión estimada al ${COMMISSION_PCT}%`}>
-                          ≈ {formatCurrency(lead.value * COMMISSION_PCT / 100)}
+                        <span className="text-xs font-semibold text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title={`Comisión estimada al ${pctOf(lead, defaultPct)}%`}>
+                          ≈ {formatCurrency(commissionOf(lead, defaultPct))}{lead.commissionPct ? ` (${lead.commissionPct}%)` : ""}
                         </span>
                       </div>
                     ) : null}
@@ -981,6 +1054,7 @@ export default function PipelineClient({ pipeline, allPipelines }: PipelineClien
       {editLead && (
         <LeadEditPanel
           lead={editLead}
+          defaultPct={defaultPct}
           onClose={() => setEditLead(null)}
           onSaved={(updated) => { handleLeadUpdated(updated); setEditLead(null) }}
         />

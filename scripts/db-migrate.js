@@ -3,6 +3,24 @@
 const { PrismaClient } = require("@prisma/client")
 
 const STMTS = [
+  // Instagram DMs in the unified inbox (Mensajes)
+  `CREATE TABLE IF NOT EXISTS "InstagramMessage" (
+    "id"        TEXT NOT NULL,
+    "igsid"     TEXT NOT NULL,
+    "body"      TEXT NOT NULL,
+    "direction" TEXT NOT NULL DEFAULT 'INBOUND',
+    "status"    TEXT NOT NULL DEFAULT 'SENT',
+    "messageId" TEXT,
+    "contactId" TEXT,
+    "userId"    TEXT,
+    "isRead"    BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "InstagramMessage_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "InstagramMessage_igsid_idx" ON "InstagramMessage"("igsid")`,
+  `CREATE INDEX IF NOT EXISTS "InstagramMessage_contactId_idx" ON "InstagramMessage"("contactId")`,
+  // Per-deal commission % (null = default setting)
+  `ALTER TABLE "PipelineLead" ADD COLUMN IF NOT EXISTS "commissionPct" DOUBLE PRECISION`,
   `CREATE TABLE IF NOT EXISTS "SocialAutoPilotConfig" (
     "id"        TEXT NOT NULL,
     "isEnabled" BOOLEAN NOT NULL DEFAULT false,
@@ -2113,6 +2131,61 @@ async function backfillWebinarNoShowsOnce(db) {
   console.log(`[db-migrate] webinar no-show backfill: ${summary}`)
 }
 
+// Read-only: how reachable are the Parkside leads by phone? Prints counts and
+// masked examples (last 4 digits only) to the deploy log. Changes nothing.
+async function reportParksidePhones(db) {
+  const CO_MOBILE = /^3(0[0-5]|1\d|2[0-4]|33|5[0-3])\d{7}$/
+  const e164 = raw => {
+    const r = (raw || "").trim()
+    if (!r) return ""
+    if (r.startsWith("+")) return "+" + r.slice(1).replace(/\D/g, "")
+    const d = r.replace(/\D/g, "")
+    if (!d) return ""
+    if (d.length === 10) return "+1" + d
+    if (d.length === 11 && d.startsWith("1")) return "+" + d
+    return "+" + d
+  }
+  const mask = p => (p.length > 4 ? "…" + p.slice(-4) : "…")
+  const contacts = await db.contact.findMany({
+    where: { isArchived: false, tags: { some: { tag: { name: { equals: "Parkside", mode: "insensitive" } } } } },
+    select: { id: true, phone: true, doNotText: true, createdAt: true },
+  })
+  const ids = contacts.map(c => c.id)
+  const [sms, wa] = await Promise.all([
+    db.sMSMessage.findMany({ where: { contactId: { in: ids } }, select: { contactId: true, direction: true, status: true } }),
+    db.whatsAppMessage.findMany({ where: { contactId: { in: ids } }, select: { contactId: true, direction: true, status: true } }).catch(() => []),
+  ])
+  const c = { total: contacts.length, noPhone: 0, co57: 0, us1: 0, coSavedAsUs: 0, other: 0, tooShort: 0, doNotText: 0,
+    smsSent: 0, smsDelivered: 0, smsFailed: 0, replied: 0, waOut: 0, neverTexted: 0 }
+  const suspects = []
+  const failedEx = []
+  const countries = {}
+  for (const k of contacts) {
+    const p = e164(k.phone)
+    const mine = sms.filter(m => m.contactId === k.id)
+    const out = mine.filter(m => m.direction === "OUTBOUND")
+    if (k.doNotText) c.doNotText++
+    if (out.length) c.smsSent++; else if (p) c.neverTexted++
+    if (out.some(m => m.status === "DELIVERED")) c.smsDelivered++
+    const failed = out.some(m => ["FAILED", "UNDELIVERED"].includes(String(m.status).toUpperCase()))
+    if (failed && !out.some(m => m.status === "DELIVERED")) { c.smsFailed++; if (failedEx.length < 10) failedEx.push(mask(p)) }
+    if (mine.some(m => m.direction === "INBOUND") || wa.some(m => m.contactId === k.id && m.direction === "INBOUND")) c.replied++
+    if (wa.some(m => m.contactId === k.id && m.direction === "OUTBOUND")) c.waOut++
+    if (!p) { c.noPhone++; continue }
+    const digits = p.slice(1)
+    if (digits.length < 10) { c.tooShort++; continue }
+    if (p.startsWith("+57")) c.co57++
+    else if (p.startsWith("+1") && p.length === 12) {
+      if (CO_MOBILE.test(p.slice(2))) { c.coSavedAsUs++; if (suspects.length < 15) suspects.push(mask(p) + (k.doNotText ? " (SMS off)" : "")) }
+      else c.us1++
+    } else { c.other++; const cc = p.slice(0, 3); countries[cc] = (countries[cc] || 0) + 1 }
+  }
+  console.log(`[db-migrate] parkside phones: ${JSON.stringify(c)}`)
+  console.log(`[db-migrate] parkside phones other prefixes: ${JSON.stringify(countries)}`)
+  if (suspects.length) console.log(`[db-migrate] parkside phones Colombian saved as US (sample): ${suspects.join(", ")}`)
+  if (failedEx.length) console.log(`[db-migrate] parkside phones SMS failed, never delivered (sample): ${failedEx.join(", ")}`)
+}
+
 async function main() {
   const db = new PrismaClient()
   for (const sql of STMTS) {
@@ -2141,6 +2214,7 @@ async function main() {
   await convertWhatsAppStepsToSMS(db).catch(e => console.warn("[db-migrate] WhatsApp→SMS convert skip:", e.message))
   await importOldCrmTransactions(db).catch(e => console.warn("[db-migrate] transaction import skip:", e.message))
   await backfillTeamAssignedStage(db).catch(e => console.warn("[db-migrate] team-assigned backfill skip:", e.message))
+  await reportParksidePhones(db).catch(e => console.warn("[db-migrate] parkside phones report skip:", e.message))
   await db.$disconnect()
   console.log("[db-migrate] done")
   process.exit(0)

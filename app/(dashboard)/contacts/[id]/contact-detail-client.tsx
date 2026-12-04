@@ -78,6 +78,7 @@ const ACTIVITY_ICONS: Record<string, { icon: string; color: string }> = {
   EMAIL_OPENED: { icon: "📬", color: "bg-green-100" },
   TASK_COMPLETED: { icon: "✅", color: "bg-green-100" },
   HOY_DONE: { icon: "✅", color: "bg-green-100" },
+  INSTAGRAM: { icon: "📸", color: "bg-pink-100" },
   NOTE_ADDED: { icon: "📝", color: "bg-yellow-100" },
   PROPERTY_VIEWED: { icon: "🏠", color: "bg-orange-100" },
   PIPELINE_MOVED: { icon: "📊", color: "bg-indigo-100" },

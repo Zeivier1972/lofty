@@ -4,6 +4,27 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 
+// DMs from people who became contacts after they wrote (the bot links
+// Contact.instagramIgsid later): attach those messages to the contact now.
+async function linkInstagramMessages() {
+  try {
+    const loose = await prisma.instagramMessage.findMany({
+      where: { contactId: null }, distinct: ["igsid"], select: { igsid: true }, take: 300,
+    })
+    if (loose.length === 0) return
+    const contacts = await prisma.contact.findMany({
+      where: { instagramIgsid: { in: loose.map(l => l.igsid) } },
+      select: { id: true, instagramIgsid: true },
+    })
+    for (const c of contacts) {
+      if (!c.instagramIgsid) continue
+      await prisma.instagramMessage.updateMany({ where: { igsid: c.instagramIgsid, contactId: null }, data: { contactId: c.id } })
+    }
+  } catch (e: any) {
+    console.warn("[inbox] instagram link skip:", e?.message)
+  }
+}
+
 export async function GET(req: Request) {
   const session = await auth()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -13,17 +34,19 @@ export async function GET(req: Request) {
 
   const only = (c: string) => channel === "all" || channel === c
 
-  const [smsMessages, waMessages, fbMessages, portalMessages, emailMessages] = await Promise.all([
-    channel !== "whatsapp" && channel !== "facebook" && channel !== "portal" && channel !== "email"
+  if (only("instagram")) await linkInstagramMessages()
+
+  const [smsMessages, waMessages, fbMessages, portalMessages, emailMessages, igMessages] = await Promise.all([
+    only("sms")
       ? prisma.sMSMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "facebook" && channel !== "portal" && channel !== "email"
+    only("whatsapp")
       ? prisma.whatsAppMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "whatsapp" && channel !== "portal" && channel !== "email"
+    only("facebook")
       ? prisma.facebookMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
-    channel !== "sms" && channel !== "whatsapp" && channel !== "facebook" && channel !== "email"
+    only("portal")
       ? prisma.portalMessage.findMany({ where: { fromClient: true }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
     // Email: only people who actually wrote to us start a thread — outbound
@@ -35,6 +58,9 @@ export async function GET(req: Request) {
           select: { contactId: true, subject: true, body: true, status: true, createdAt: true },
           orderBy: { createdAt: "desc" }, take: 500,
         })
+      : [],
+    only("instagram")
+      ? prisma.instagramMessage.findMany({ where: { contactId: { not: null } }, orderBy: { createdAt: "desc" }, take: 500 })
       : [],
   ])
 
@@ -118,6 +144,23 @@ export async function GET(req: Request) {
     }
   }
 
+  for (const msg of igMessages as any[]) {
+    if (!msg.contactId) continue
+    const unread = msg.direction === "INBOUND" && !msg.isRead
+    const existing = threadMap.get(msg.contactId)
+    if (!existing) {
+      threadMap.set(msg.contactId, {
+        contactId: msg.contactId, lastMessage: msg.body, lastMessageAt: msg.createdAt,
+        lastDirection: msg.direction, channel: "instagram", unread,
+      })
+    } else {
+      if (msg.createdAt > existing.lastMessageAt) {
+        Object.assign(existing, { lastMessage: msg.body, lastMessageAt: msg.createdAt, lastDirection: msg.direction, channel: "instagram" })
+      }
+      if (unread) existing.unread = true
+    }
+  }
+
   const contactIds = Array.from(threadMap.keys())
   const contacts = contactIds.length > 0
     ? await prisma.contact.findMany({
@@ -138,8 +181,9 @@ export async function GET(req: Request) {
   const unreadFb = (fbMessages as any[]).filter(m => m.direction === "INBOUND" && !m.isRead).length
   const unreadPortal = (portalMessages as any[]).filter(m => !m.isRead).length
   const unreadEmail = (emailMessages as any[]).filter(m => m.status === "RECEIVED").length
+  const unreadIg = (igMessages as any[]).filter(m => m.direction === "INBOUND" && !m.isRead).length
 
-  return NextResponse.json({ threads, unreadSms, unreadWa, unreadFb, unreadPortal, unreadEmail })
+  return NextResponse.json({ threads, unreadSms, unreadWa, unreadFb, unreadPortal, unreadEmail, unreadIg })
 }
 
 // PATCH — mark all inbox messages as read
@@ -153,6 +197,7 @@ export async function PATCH() {
     prisma.facebookMessage.updateMany({ where: { direction: "INBOUND", isRead: false }, data: { isRead: true } }),
     prisma.portalMessage.updateMany({ where: { fromClient: true, isRead: false }, data: { isRead: true } }),
     prisma.email.updateMany({ where: { direction: "INBOUND", status: "RECEIVED" }, data: { status: "READ" } }),
+    prisma.instagramMessage.updateMany({ where: { direction: "INBOUND", isRead: false }, data: { isRead: true } }),
   ])
 
   return NextResponse.json({ ok: true })

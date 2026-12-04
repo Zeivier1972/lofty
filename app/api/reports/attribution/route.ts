@@ -53,14 +53,15 @@ export async function GET(req: Request) {
   // "Respondieron": contacts that ever wrote in on any channel. One groupBy per
   // channel (distinct contactId), not a per-contact lookup.
   const inboundWhere = { direction: "INBOUND", contactId: { not: null } }
-  const [smsIn, waIn, fbIn, emailIn] = await Promise.all([
+  const [smsIn, waIn, fbIn, igIn, emailIn] = await Promise.all([
     prisma.sMSMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
     prisma.whatsAppMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
     prisma.facebookMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
+    prisma.instagramMessage.groupBy({ by: ["contactId"], where: inboundWhere }),
     prisma.email.groupBy({ by: ["contactId"], where: inboundWhere }),
   ])
   const replied = new Set<string>()
-  for (const g of [...smsIn, ...waIn, ...fbIn, ...emailIn]) if (g.contactId) replied.add(g.contactId)
+  for (const g of [...smsIn, ...waIn, ...fbIn, ...igIn, ...emailIn]) if (g.contactId) replied.add(g.contactId)
 
   // "Qué campaña trae clientes": one row per Facebook ad campaign (the
   // "Campaña: <name>" label tag) and per project tag, plus Facebook leads that

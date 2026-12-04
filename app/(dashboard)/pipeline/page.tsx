@@ -6,6 +6,7 @@ import PipelineClient from "./pipeline-client"
 export default async function PipelinePage() {
   let pipeline = null
   let allPipelines: any[] = []
+  let defaultCommissionPct = 3
 
   try {
     ;[allPipelines, pipeline] = await Promise.all([
@@ -37,11 +38,15 @@ export default async function PipelinePage() {
   } catch (e) {
     console.error("Pipeline page error:", e)
   }
+  // Catherine's usual commission (3%), editable on the pipeline page
+  const pctRow = await prisma.setting.findUnique({ where: { key: "pipeline_commission_pct" } }).catch(() => null)
+  if (Number(pctRow?.value) > 0) defaultCommissionPct = Number(pctRow!.value)
 
   return (
     <PipelineClient
       pipeline={JSON.parse(JSON.stringify(pipeline))}
       allPipelines={JSON.parse(JSON.stringify(allPipelines))}
+      defaultCommissionPct={defaultCommissionPct}
     />
   )
 }

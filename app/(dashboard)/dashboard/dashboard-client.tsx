@@ -209,6 +209,7 @@ const ACTIVITY_ICONS: Record<string, string> = {
   CALL_MADE: "📞",
   TASK_COMPLETED: "✅",
   HOY_DONE: "✅",
+  INSTAGRAM: "📸",
   NOTE_ADDED: "📝",
   PROPERTY_VIEWED: "🏠",
   PIPELINE_MOVED: "📊",

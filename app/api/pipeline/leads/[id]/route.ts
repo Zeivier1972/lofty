@@ -11,6 +11,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
     const data = await req.json()
+    // Per-deal commission %: null clears it (falls back to the default); keep it sane.
+    if ("commissionPct" in data && data.commissionPct != null) {
+      const n = Number(data.commissionPct)
+      if (!Number.isFinite(n) || n <= 0 || n > 20) {
+        return NextResponse.json({ error: "commissionPct must be between 0 and 20" }, { status: 400 })
+      }
+      data.commissionPct = n
+    }
     const lead = await prisma.pipelineLead.update({
       where: { id: params.id },
       data,
