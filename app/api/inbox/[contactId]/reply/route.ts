@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth"
 import { sendSMS, sendWhatsApp, sendWhatsAppTemplate, toE164 } from "@/lib/sms"
 import { sendFacebookMessage } from "@/lib/facebook"
 import { sendInstagramDM } from "@/lib/instagram"
+import { clearBellFor } from "@/lib/hoy"
 import { sendEmail, wrapEmail } from "@/lib/email"
 
 export async function POST(req: Request, { params }: { params: { contactId: string } }) {
@@ -38,6 +39,7 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
       }),
       prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
     ])
+    await clearBellFor(contact.id)
     return NextResponse.json({ success: true })
   }
 
@@ -74,6 +76,7 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
       }),
       prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
     ])
+    await clearBellFor(contact.id)
     return NextResponse.json({ success: true })
   }
 
@@ -106,6 +109,7 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
       }),
       prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
     ])
+    await clearBellFor(contact.id)
     return NextResponse.json({ success: true })
   }
 
@@ -158,5 +162,6 @@ export async function POST(req: Request, { params }: { params: { contactId: stri
     prisma.contact.update({ where: { id: contact.id }, data: { lastContacted: new Date() } }),
   ])
 
+  await clearBellFor(contact.id)
   return NextResponse.json({ success: true })
 }
