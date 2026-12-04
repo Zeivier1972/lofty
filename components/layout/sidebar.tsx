@@ -28,7 +28,8 @@ interface NavGroup {
 
 // Items that always show at the top (no group)
 const topItems: NavItem[] = [
-  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+  { href: "/hoy", icon: Phone, label: "Hoy" },
+  { href: "/inbox", icon: Inbox, label: "Bandeja" },
 ]
 
 const navGroups: NavGroup[] = [
@@ -45,18 +46,11 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: "Communications",
-    icon: MessageSquare,
-    items: [
-      { href: "/inbox", icon: Inbox, label: "Bandeja SMS/WA" },
-      { href: "/messages", icon: MessageSquare, label: "Messages" },
-    ],
-  },
-  {
     label: "Marketing",
     icon: Megaphone,
     items: [
       { href: "/campaigns", icon: Send, label: "Email Campaigns" },
+      { href: "/messages", icon: MessageSquare, label: "Plantillas y SMS masivos" },
       { href: "/social", icon: Share2, label: "Social Media" },
       { href: "/content-studio", icon: Wand2, label: "Content Studio" },
       { href: "/webinars", icon: Video, label: "Webinars" },
@@ -103,6 +97,7 @@ const navGroups: NavGroup[] = [
     label: "Reports & Settings",
     icon: BarChart3,
     items: [
+      { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard (gráficas)" },
       { href: "/reports", icon: BarChart3, label: "Reports" },
       { href: "/attribution", icon: TrendingUp, label: "ROI y Atribución" },
       { href: "/health", icon: Activity, label: "System Health" },

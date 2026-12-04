@@ -44,6 +44,7 @@ export async function POST(req: Request) {
       status,
       contactId:   resolvedContact?.id || null,
       templateId:  templateId || null,
+      userId:      (session.user?.id as string) || null,
       sentAt:      status === "SENT" ? new Date() : null,
     },
   })
