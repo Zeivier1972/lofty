@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { handleCallOutcome } from "@/lib/lead-flow"
+import { clearBellFor } from "@/lib/hoy"
 
 // "Listo" on a Hoy row. Records that Catherine handled this person (the
 // HOY_DONE activity is what takes the row off the list), and, when she says
@@ -27,12 +28,14 @@ export async function POST(req: Request) {
   }
 
   if (taskId) {
-    await prisma.task.update({ where: { id: taskId }, data: { status: "COMPLETED", completedAt: new Date() } })
+    const task = await prisma.task.update({ where: { id: taskId }, data: { status: "COMPLETED", completedAt: new Date() } })
+    if (!contactId) await clearBellFor(task.contactId)
   }
   // Appointments have no "completed" state; they drop off Hoy on their own
   // an hour after they start, so "Listo" on one only hides it client-side.
 
   if (contactId) {
+    await clearBellFor(contactId)
     await prisma.activity.create({
       data: {
         type: "HOY_DONE",

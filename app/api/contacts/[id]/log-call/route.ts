@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { handleCallOutcome } from "@/lib/lead-flow"
 import { auth } from "@/lib/auth"
+import { clearBellFor } from "@/lib/hoy"
 
 // POST: log a manual call made by Catherine and trigger lead-flow
 // body: { outcome: "connected"|"voicemail"|"no_answer", note?: string, callerName?: string }
@@ -44,6 +45,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       console.error("[log-call] handleCallOutcome error:", e)
     )
 
+    await clearBellFor(params.id)
     return NextResponse.json({ logged: true })
   } catch (e: any) {
     console.error("[log-call] error:", e)

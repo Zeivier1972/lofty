@@ -33,6 +33,19 @@ export const HUMAN_TOUCH = {
   ],
 }
 
+/**
+ * Catherine handled this person (Listo on Hoy, a reply from Mensajes, a logged
+ * call): mark their unread bell alerts as read so the bell only counts what is
+ * still new. Alerts not tied to a contact (budget, YouTube, system) stay.
+ */
+export async function clearBellFor(contactId: string | null | undefined): Promise<void> {
+  if (!contactId) return
+  await prisma.aINotification.updateMany({
+    where: { contactId, isRead: false },
+    data: { isRead: true },
+  }).catch(e => console.warn("[hoy] clear bell skip:", e?.message))
+}
+
 const NEW_LEAD_WINDOW_DAYS = 14
 const REPLY_WINDOW_HOURS = 72
 const HOT_QUIET_DAYS = 3
