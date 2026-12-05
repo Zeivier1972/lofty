@@ -162,6 +162,8 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
   const lastContactIdRef = useRef<string | null>(null)
   const savedNoteRef = useRef("")
   const [sessionRunning, setSessionRunning] = useState(false)
+  // Phone layout: one panel at a time — the call, or the queue/contact picker.
+  const [mobilePanel, setMobilePanel] = useState<"call" | "queue">("call")
   const [showHistory, setShowHistory] = useState(false)
   const [callError, setCallError] = useState<string | null>(null)
   const [skipNotice, setSkipNotice] = useState<string | null>(null)
@@ -260,6 +262,27 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
     setAutoDialContact(null)
     dialContact(contact)
   }, [autoDialContact])
+
+  // On a phone, a locked screen suspends the page and drops the browser call.
+  // Keep the screen on while auto-dial runs or a call is live.
+  useEffect(() => {
+    const live = sessionRunning || callStatus === "calling" || callStatus === "connected"
+    if (!live || typeof navigator === "undefined" || !("wakeLock" in navigator)) return
+    let lock: any = null
+    let released = false
+    const acquire = async () => {
+      try { lock = await (navigator as any).wakeLock.request("screen") } catch {}
+    }
+    acquire()
+    // The lock is dropped when the tab is hidden; take it again on return.
+    const onVis = () => { if (document.visibilityState === "visible" && !released) acquire() }
+    document.addEventListener("visibilitychange", onVis)
+    return () => {
+      released = true
+      document.removeEventListener("visibilitychange", onVis)
+      lock?.release?.().catch(() => {})
+    }
+  }, [sessionRunning, callStatus])
 
   // Register the browser softphone once on mount
   useEffect(() => {
@@ -853,10 +876,10 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
   }[callStatus]
 
   return (
-    <div className="flex flex-col h-full bg-gray-50">
+    <div className="flex flex-col min-h-full md:h-full bg-gray-50">
       {/* Browser calling not configured warning */}
       {deviceError && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 text-sm text-amber-800">
+        <div className="bg-amber-50 border-b border-amber-200 px-4 md:px-6 py-3 text-sm text-amber-800">
           <strong>⚠️ Browser calling unavailable:</strong> {deviceError}
           {deviceError.toLowerCase().includes("not configured") && (
             <span> — In Railway, set <code className="bg-amber-100 px-1 rounded">TWILIO_API_KEY_SID</code>, <code className="bg-amber-100 px-1 rounded">TWILIO_API_KEY_SECRET</code> and <code className="bg-amber-100 px-1 rounded">TWILIO_TWIML_APP_SID</code>, and point the TwiML App&apos;s Voice URL to <code className="bg-amber-100 px-1 rounded">/api/twilio/voice</code>.</span>
@@ -864,15 +887,15 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
         </div>
       )}
       {/* Header */}
-      <div className="bg-white border-b px-6 py-4 flex items-center justify-between">
+      <div className="bg-white border-b px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Power Dialer</h1>
+          <h1 className="text-xl md:text-2xl font-bold text-gray-900">Power Dialer</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Multi-contact calling session management
+            <span className="hidden md:inline">Multi-contact calling session management</span>
             {deviceReady && <span className="ml-2 text-green-600 font-medium">· 🎧 Browser phone ready</span>}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 md:gap-3">
           <HelpPanel section="dialer" />
           {callError && (
             <div className="flex items-center gap-2 px-3 py-1.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
@@ -923,9 +946,28 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
+      {/* Phone: switch between the call and the queue */}
+      <div className="md:hidden flex border-b bg-white">
+        {([["call", "📞 Llamada"], ["queue", `👥 Cola (${queue.length})`]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setMobilePanel(id)}
+            className={cn(
+              "flex-1 py-2.5 text-sm font-semibold border-b-2",
+              mobilePanel === id ? "border-lofty-600 text-lofty-700" : "border-transparent text-gray-500"
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col md:flex-row flex-1 md:overflow-hidden">
         {/* Left: Queue + Contact selector */}
-        <div className="w-80 flex flex-col bg-white border-r overflow-hidden">
+        <div className={cn(
+          "w-full md:w-80 flex-col bg-white md:border-r md:overflow-hidden",
+          mobilePanel === "queue" ? "flex" : "hidden md:flex"
+        )}>
           {/* Session stats */}
           {activeSession && (
             <div className="p-4 border-b bg-lofty-50">
@@ -953,11 +995,18 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
             <span className="text-sm font-semibold text-gray-700">
               Call Queue ({queue.length})
             </span>
-            {queue.length > 0 && (
-              <span className="text-xs text-gray-500">
-                {currentCallIndex + 1}/{queue.length}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {queue.length > 0 && (
+                <span className="text-xs text-gray-500">
+                  {currentCallIndex + 1}/{queue.length}
+                </span>
+              )}
+              {queue.length > 0 && (
+                <button onClick={() => setMobilePanel("call")} className="md:hidden text-xs font-semibold text-white bg-lofty-600 px-2.5 py-1 rounded-lg">
+                  📞 Ir a llamar
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto">
             {queue.length === 0 ? (
@@ -973,7 +1022,7 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
                     "flex items-center gap-3 px-4 py-3 border-b cursor-pointer hover:bg-gray-50 transition-colors",
                     idx === currentCallIndex && "bg-lofty-50 border-l-2 border-l-lofty-600"
                   )}
-                  onClick={() => { setCurrentCallIndex(idx); setCallStatus("idle") }}
+                  onClick={() => { setCurrentCallIndex(idx); setCallStatus("idle"); setMobilePanel("call") }}
                 >
                   <div className={cn(
                     "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0",
@@ -1097,12 +1146,12 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
         </div>
 
         {/* Center: Active call panel */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className={cn("flex-1 flex-col md:overflow-hidden", mobilePanel === "call" ? "flex" : "hidden md:flex")}>
           {/* Current contact */}
-          <div className="bg-white border-b p-6">
+          <div className="bg-white border-b p-4 md:p-6">
             {currentContact ? (
-              <div className="flex items-start gap-6">
-                <div className="w-16 h-16 bg-lofty-100 rounded-full flex items-center justify-center flex-shrink-0">
+              <div className="flex items-start gap-3 md:gap-6">
+                <div className="w-12 h-12 md:w-16 md:h-16 bg-lofty-100 rounded-full flex items-center justify-center flex-shrink-0">
                   <span className="text-xl font-bold text-lofty-700">
                     {currentContact.firstName[0]}{currentContact.lastName[0]}
                   </span>
@@ -1274,13 +1323,19 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
                 </div>
                 <h3 className="text-lg font-semibold text-gray-700">No contacts in queue</h3>
                 <p className="text-sm text-gray-500 mt-1">Add contacts from the left panel to start dialing</p>
+                <button
+                  onClick={() => setMobilePanel("queue")}
+                  className="md:hidden mt-3 px-4 py-2 bg-lofty-600 text-white rounded-lg text-sm font-medium"
+                >
+                  Agregar contactos
+                </button>
               </div>
             )}
           </div>
 
           {/* Session controls */}
           {queue.length > 0 && (
-            <div className="bg-lofty-50 border-b px-6 py-3 flex items-center gap-4">
+            <div className="bg-lofty-50 border-b px-4 md:px-6 py-3 flex flex-wrap items-center gap-2 md:gap-4">
               {!sessionRunning ? (
                 <button
                   onClick={startDialing}
