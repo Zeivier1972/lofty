@@ -49,7 +49,7 @@ export default function MuseConnectCard() {
       <CardContent className="space-y-3 text-sm text-gray-700">
         <p>
           Pregúntale a Muse por tu CRM: <em>“¿a quién llamo hoy?”, “¿qué me escribió Ana?”, “anota que Juan quiere 2 cuartos”,
-          “recuérdame llamar a Pedro el viernes”</em>. Muse puede leer y agregar notas o tareas; <strong>no puede enviar mensajes,
+          “recuérdame llamar a Pedro el viernes”, “guarda a esta persona de Marketplace como lead”</em>. Muse puede leer, agregar notas o tareas y crear leads; <strong>no puede enviar mensajes,
           llamar ni borrar nada</strong>.
         </p>
 
