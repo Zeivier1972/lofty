@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "crypto"
 import { prisma } from "@/lib/prisma"
 import { getHoyItems } from "@/lib/hoy"
 import { buildContactSummary } from "@/lib/contact-summary"
+import { ingestLead } from "@/lib/lead-ingest"
 
 // Muse (Meta) custom connector: an MCP server at /api/mcp so Catherine can ask
 // Muse about her CRM ("¿a quién llamo hoy?"). Access is one secret key she
@@ -258,6 +259,68 @@ export const TOOLS: Tool[] = [
         data: { title, type, dueDate: due, contactId, description: "Creada desde Muse", ...(ctx.userId ? { assignedToId: ctx.userId } : {}) },
       })
       return { ok: true, titulo: title, contacto: who, vence: fmtDate(due) }
+    },
+  },
+  {
+    name: "crear_lead",
+    description:
+      "Guardar en el CRM a una persona interesada (por ejemplo alguien que escribió por Facebook Marketplace preguntando por una renta). " +
+      "Necesita nombre y teléfono o correo. Si ya existe, actualiza el contacto en vez de duplicarlo. No le envía mensajes a la persona. " +
+      "Save an interested person (e.g. a Marketplace inquiry) as a CRM lead.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nombre: { type: "string", description: "Nombre (o nombre completo)" },
+        apellido: { type: "string" },
+        telefono: { type: "string", description: "Con código de país si no es de EE. UU., ej. +57 300 123 4567" },
+        email: { type: "string" },
+        comunidad: { type: "string", description: "Ciudad, barrio o edificio que le interesa, ej. Doral" },
+        interes: { type: "string", enum: ["renta", "compra"], description: "Por defecto renta" },
+        propiedad: { type: "string", description: "La publicación o propiedad por la que preguntó (opcional)" },
+        mensaje: { type: "string", description: "Lo que preguntó o detalles: presupuesto, cuartos, fecha de mudanza, mascotas (opcional)" },
+        origen: { type: "string", description: "De dónde vino, por defecto Facebook Marketplace" },
+      },
+      required: ["nombre"], additionalProperties: false,
+    },
+    run: async (a) => {
+      const words = String(a.nombre || "").trim().split(/\s+/).filter(Boolean)
+      if (!words.length) return { error: "Falta el nombre" }
+      const firstName = words[0].slice(0, 60)
+      const lastName = String(a.apellido || words.slice(1).join(" ")).trim().slice(0, 60)
+      const email = String(a.email || "").trim().toLowerCase().slice(0, 120)
+      const digits = String(a.telefono || "").replace(/\D/g, "")
+      const phone = !digits ? "" : String(a.telefono).trim().startsWith("+") ? `+${digits}` : digits.length === 10 ? `+1${digits}` : `+${digits}`
+      if (!email && !phone) return { error: "Necesito un teléfono o un correo para guardar el lead" }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "El correo no parece válido" }
+      if (phone && (digits.length < 10 || digits.length > 15)) return { error: "El teléfono no parece válido" }
+
+      const comunidad = String(a.comunidad || "").trim().slice(0, 80)
+      const compra = a.interes === "compra"
+      const origen = String(a.origen || "Facebook Marketplace").trim().slice(0, 60)
+      const propiedad = String(a.propiedad || "").trim().slice(0, 200)
+      const mensaje = String(a.mensaje || "").trim().slice(0, 1500)
+      const marketplace = /marketplace/i.test(origen)
+
+      const { contactId, isNew } = await ingestLead({
+        firstName, lastName: lastName || undefined,
+        email: email || undefined, phone: phone || undefined,
+        source: marketplace ? "MARKETPLACE" : "MUSE",
+        campaign: [compra ? "Compra" : "Renta", comunidad].filter(Boolean).join(" — ") || undefined,
+        location: comunidad || undefined,
+        message: [
+          `${compra ? "Interesado en comprar" : "Interesado en rentar"}${comunidad ? ` en ${comunidad}` : ""} (vía ${origen})`,
+          propiedad && `Publicación: ${propiedad}`,
+          mensaje && `Mensaje: ${mensaje}`,
+        ].filter(Boolean).join(" | "),
+        notes: "Guardado desde Muse",
+        // The conversation is already happening in Messenger; no consent was
+        // collected here, so the CRM must not text or AI-call them on its own.
+        skipWelcome: true,
+        skipCall: true,
+        rental: !compra,
+        tags: [marketplace ? "Marketplace" : "", compra ? "" : "Rentas", comunidad].filter(Boolean),
+      })
+      return { ok: true, contactId, nuevo: isNew, nombre: [firstName, lastName].filter(Boolean).join(" ") }
     },
   },
 ]

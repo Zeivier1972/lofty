@@ -24,7 +24,8 @@ async function handle(msg: any, ctx: { userId: string | null }) {
         serverInfo: { name: "catherine-gomez-crm", version: "1.0.0" },
         instructions:
           "CRM de Catherine Gomez (bienes raíces, Miami). Usa 'hoy' para saber a quién contactar, 'buscar_contacto' antes de " +
-          "'resumen_contacto', 'agregar_nota' o 'crear_tarea' si el nombre no es único. Responde en español. " +
+          "'resumen_contacto', 'agregar_nota' o 'crear_tarea' si el nombre no es único. Cuando alguien pregunte por una " +
+          "publicación (por ejemplo en Marketplace) y comparta su teléfono o correo, guárdalo con 'crear_lead'. Responde en español. " +
           "Este conector no puede enviar mensajes, llamar ni borrar nada.",
       })
     }

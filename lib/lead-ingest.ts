@@ -29,6 +29,13 @@ export interface LeadData {
    *  conversation (Instagram/Facebook bots) that have already been thanked and
    *  sent the guide there — the welcome on top made ~5 messages land at once. */
   skipWelcome?: boolean
+  /** Looking to rent, not buy. No default buyer search, no for-sale listing
+   *  alerts (they would get $400k+ homes they never asked about), and the
+   *  welcome talks about rentals. */
+  rental?: boolean
+  /** Skip the automatic AI (VAPI) call. For people saved by hand from a chat
+   *  (e.g. via Muse) who never filled in a form agreeing to be called. */
+  skipCall?: boolean
   /**
    * Browser signals for the Facebook Lead event, from capiSignalsFromRequest.
    * Optional: a lead that arrives from a webhook or an import has no browser
@@ -125,7 +132,7 @@ export async function applyTagAndEnroll(contactId: string, tagName: string): Pro
 }
 
 export async function ingestLead(data: LeadData): Promise<{ contactId: string; isNew: boolean }> {
-  const { firstName, lastName, email, phone, source, campaign, budget, location, bedroomsMin, propertyType, message, notes, smsConsent, facebookLeadId, tags, eventDay, capi, skipWelcome } = data
+  const { firstName, lastName, email, phone, source, campaign, budget, location, bedroomsMin, propertyType, message, notes, smsConsent, facebookLeadId, tags, eventDay, capi, skipWelcome, rental, skipCall } = data
 
   const phoneDigits = phone ? phone.replace(/\D/g, "").slice(-10) : null
 
@@ -241,18 +248,20 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       smsTCPAConsentDate: smsConsent ? new Date() : undefined,
       smsTCPAConsentMethod: smsConsent ? source.toLowerCase() : undefined,
       facebookLeadId: facebookLeadId || undefined,
-      buyerBudgetMin: budget ? undefined : 400000,
-      buyerBudgetMax: budget || 650000,
-      buyerLocation: location || "Miami, Homestead",
-      buyerBedroomsMin: bedroomsMin || undefined,
-      buyerPropertyType: propertyType || undefined,
-      matchPrefsCompletedAt: new Date(),
+      ...(rental ? {} : {
+        buyerBudgetMin: budget ? undefined : 400000,
+        buyerBudgetMax: budget || 650000,
+        buyerLocation: location || "Miami, Homestead",
+        buyerBedroomsMin: bedroomsMin || undefined,
+        buyerPropertyType: propertyType || undefined,
+        matchPrefsCompletedAt: new Date(),
+      }),
     },
   })
 
   // Kick off their first property alert right away (fire-and-forget) so the
   // lead hears from Sofia with real matching listings, not just a welcome.
-  import("@/lib/trigger-match-alert")
+  if (!rental) import("@/lib/trigger-match-alert")
     .then(m => m.triggerMatchAlert(contact.id))
     .then(r => console.log(`[INGEST] First match alert for ${contact.id}: sent=${r?.sent}`))
     .catch(e => console.error("[INGEST] First match alert failed:", e))
@@ -459,7 +468,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       }
     } else {
       // Regular leads → SMS
-      const interest = propertyType === "PRE_CONSTRUCTION" || (campaign || "").toLowerCase().includes("pre")
+      const interest = rental ? `rentas en ${area}` : propertyType === "PRE_CONSTRUCTION" || (campaign || "").toLowerCase().includes("pre")
         ? "preconstruccion"
         : propertyType ? `${propertyType.toLowerCase().replace("_", " ")} en Miami` : "propiedades en Miami"
       const smsBody = `Hola ${firstName}, soy Sofia de Catherine Gomez Realtor. Gracias por solicitar informacion sobre ${interest}. Hablamos? Agenda: ${bookingUrl}`
@@ -500,7 +509,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
   }
 
   // VAPI outbound call — immediate, or schedule for next business hours
-  if (phone && autoCall) {
+  if (phone && autoCall && !skipCall) {
     const toPhone = phone.startsWith("+") ? phone : `+1${phoneDigits}`
     const callOpts = {
       toPhone,
@@ -537,7 +546,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       prisma.scheduledCall.create({ data: { contactId: contact.id, scheduledAt, attempt: 1, status: "PENDING" } }).catch(() => {})
     }
   } else {
-    console.log(`[INGEST] VAPI call skipped — phone=${!!phone} autoCall=${autoCall}`)
+    console.log(`[INGEST] VAPI call skipped — phone=${!!phone} autoCall=${autoCall} skipCall=${!!skipCall}`)
   }
 
   // Personalized video page for a new project lead (when turned on in CASAi;
