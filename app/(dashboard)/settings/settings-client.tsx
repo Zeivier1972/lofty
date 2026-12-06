@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge"
 import { useToast } from "@/components/ui/use-toast"
 import { getInitials } from "@/lib/utils"
 import { cn } from "@/lib/utils"
+import MuseConnectCard from "@/components/muse-connect-card"
 
 const profileSchema = z.object({
   name: z.string().min(1),
@@ -1743,6 +1744,7 @@ export default function SettingsClient({ user, tags: initialTags, pipelines: ini
           {/* Integrations */}
           <TabsContent value="integrations">
             <div className="space-y-4">
+            <MuseConnectCard />
             <WhatsAppTestCard />
             <Card className="border-0 shadow-sm">
               <CardHeader><CardTitle className="text-base">Integrations</CardTitle></CardHeader>
