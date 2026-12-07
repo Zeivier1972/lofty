@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { getHoyItems } from "@/lib/hoy"
 import { buildContactSummary } from "@/lib/contact-summary"
 import { ingestLead } from "@/lib/lead-ingest"
+import { buildDisplayAddress, fetchPrimaryPhotos, searchIdxListings } from "@/lib/bridge"
+import { SOFLA_CITIES } from "@/lib/sofla-cities"
 
 // Muse (Meta) custom connector: an MCP server at /api/mcp so Catherine can ask
 // Muse about her CRM ("¿a quién llamo hoy?"). Access is one secret key she
@@ -321,6 +323,79 @@ export const TOOLS: Tool[] = [
         tags: [marketplace ? "Marketplace" : "", compra ? "" : "Rentas", comunidad].filter(Boolean),
       })
       return { ok: true, contactId, nuevo: isNew, nombre: [firstName, lastName].filter(Boolean).join(" ") }
+    },
+  },
+  {
+    name: "rentas_disponibles",
+    description:
+      "Buscar rentas activas en el MLS (South Florida) por ciudad, cuartos y renta máxima, para escribir un post de Marketplace con datos reales. " +
+      "Devuelve precio, cuartos, baños, dirección, foto, agente/oficina que la lista y el enlace para el post. " +
+      "Solo anuncia una renta si es de Catherine o si el agente que la lista dio permiso. Al escribir el post describe la propiedad, " +
+      "nunca a quién debe vivir ahí (vivienda justa). Search active MLS rentals.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ciudad: { type: "string", description: "Ciudad, ej. Homestead, Doral, Kendall" },
+        cuartos_min: { type: "number", description: "Mínimo de habitaciones (opcional)" },
+        renta_max: { type: "number", description: "Renta mensual máxima en USD (opcional)" },
+        renta_min: { type: "number", description: "Renta mensual mínima en USD (opcional)" },
+        limite: { type: "number", description: "Cuántas devolver, máximo 10 (por defecto 5)" },
+      },
+      required: ["ciudad"], additionalProperties: false,
+    },
+    run: async (a) => {
+      const raw = String(a.ciudad || "").trim()
+      if (!raw) return { error: "Falta la ciudad" }
+      const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "")
+      const known = SOFLA_CITIES.find(c => c.slug === norm(raw) || norm(c.name) === norm(raw))
+      const city = known?.name || raw.slice(0, 60)
+      const num = (v: unknown, max: number) => {
+        const n = Number(v)
+        return Number.isFinite(n) && n > 0 ? Math.min(n, max) : undefined
+      }
+      const limit = Math.min(Math.max(Math.round(Number(a.limite) || 5), 1), 10)
+      let listings: any[]
+      try {
+        listings = await searchIdxListings({
+          city, mode: "rent", limit, sort: "price_asc",
+          minBeds: num(a.cuartos_min, 10), maxPrice: num(a.renta_max, 100000), minPrice: num(a.renta_min, 100000),
+        })
+      } catch (e: any) {
+        console.error("[mcp] rentas_disponibles", e?.message || e)
+        return { error: "No pude consultar el MLS ahora mismo. Intenta en unos minutos." }
+      }
+      if (!listings.length) return { total: 0, ciudad: city, rentas: [], nota: "No hay rentas activas con esos filtros. Prueba subir la renta máxima o bajar los cuartos." }
+      const photos = await fetchPrimaryPhotos(listings.map(l => l.ListingKey)).catch(() => ({} as Record<string, string>))
+      const site = "https://www.catherinegomezrealtor.com"
+      const landing = known
+        ? `${site}/rentas/${known.slug}?utm_source=marketplace`
+        : `${site}/rentas?utm_source=marketplace`
+      return {
+        total: (listings as any).__total ?? listings.length,
+        ciudad: city,
+        enlace_para_el_post: landing,
+        rentas: listings.map(l => ({
+          mls: l.ListingId,
+          renta_mensual: l.ListPrice,
+          cuartos: l.BedroomsTotal ?? null,
+          banos: l.BathroomsTotalDecimal ?? null,
+          pies2: l.LivingArea ?? null,
+          tipo: l.PropertySubType || null,
+          direccion: buildDisplayAddress(l),
+          disponible_desde: l.AvailabilityDate || null,
+          mascotas: Array.isArray(l.PetsAllowed) ? l.PetsAllowed.join(", ") : l.PetsAllowed || null,
+          amueblado: l.Furnished || null,
+          descripcion: typeof l.PublicRemarks === "string" ? l.PublicRemarks.slice(0, 400) : null,
+          foto: photos[l.ListingKey] || null,
+          agente_que_la_lista: [l.ListAgentFullName, l.ListOfficeName].filter(Boolean).join(" — ") || null,
+          ficha: `${site}/homes/${l.ListingKey}`,
+          // The subdivision (e.g. "Keys Gate"), never the street address: it
+          // becomes a tag on every lead that comes through the link.
+          enlace_con_comunidad: l.SubdivisionName
+            ? `${landing}&comunidad=${encodeURIComponent(String(l.SubdivisionName).slice(0, 60))}`
+            : landing,
+        })),
+      }
     },
   },
 ]
