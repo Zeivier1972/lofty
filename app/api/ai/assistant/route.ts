@@ -11,6 +11,8 @@ import { pauseSofia, resumeSofia } from "@/lib/sofia-control"
 import { pickTwoTimes, offerQuestion, recordOffer } from "@/lib/slot-offer"
 import { PROJECTS, detectProject, projectUrl } from "@/lib/projects"
 import { isWithinTextingWindow } from "@/lib/calling-hours"
+import { buildCallReport, compactCallReport } from "@/lib/call-report"
+import { buildAttributionReport } from "@/lib/attribution-report"
 
 const MODEL = "claude-sonnet-5"
 
@@ -137,6 +139,35 @@ const TOOLS: Anthropic.Tool[] = [
     name: "get_my_tasks",
     description: "List Catherine's PENDING tasks due today and overdue, with the related contact — her to-do list for today.",
     input_schema: { type: "object" as const, properties: {} },
+  },
+  {
+    name: "get_call_report",
+    description:
+      "Call report for a period: every call (Catherine's dialer, Sofía's AI calls, calls logged by hand) — totals, who answered / voicemail / no answer, " +
+      "who is interested (appointment, callback) or not, talk time, results by who called, by lead SOURCE and by campaign tag, best hours to call, " +
+      "speed-to-lead for new leads, the funnel called → reached → interested → appointment → under contract → closed, follow-up lists " +
+      "(callbacks pending, answered with no next step, never reached after 3+ tries, new leads never called) with contactIds, and the call-by-call log. " +
+      "Use for any question about calls, daily call recaps, or who to call back.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        period: { type: "string", enum: ["today", "yesterday", "7d", "30d", "90d"], description: "Default today" },
+        from: { type: "string", description: "YYYY-MM-DD (optional, instead of period)" },
+        to: { type: "string", description: "YYYY-MM-DD (optional)" },
+        detailRows: { type: "number", description: "How many individual calls to include (default 30, max 150)" },
+      },
+    },
+  },
+  {
+    name: "get_marketing_report",
+    description:
+      "Marketing → sales attribution: for each lead SOURCE, campaign tag and Facebook ad campaign — leads, contacted, replied, appointments, " +
+      "under contract, closed, commission revenue, ad spend entered, cost per lead, cost per appointment and ROI. " +
+      "Combine with get_call_report to judge which campaigns bring leads that answer and buy.",
+    input_schema: {
+      type: "object" as const,
+      properties: { range: { type: "string", enum: ["30", "90", "365", "all"], description: "Days of leads to include (default 90)" } },
+    },
   },
   {
     name: "send_sms",
@@ -473,6 +504,33 @@ async function executeTool(name: string, input: Record<string, unknown>, ctx: { 
         return JSON.stringify({ success: true, contact })
       }
 
+      case "get_call_report": {
+        const report = await buildCallReport({
+          period: (input.period as string) || null, from: (input.from as string) || null, to: (input.to as string) || null,
+        })
+        const rows = Math.min(Math.max(Number(input.detailRows) || 30, 0), 150)
+        return JSON.stringify(compactCallReport(report, rows))
+      }
+
+      case "get_marketing_report": {
+        const r = await buildAttributionReport(String(input.range || "90"))
+        const pct = (x: number | null) => (x == null ? null : Math.round(x * 1000) / 10)
+        const money = (x: number | null) => (x == null ? null : Math.round(x))
+        const slim = (b: any) => ({
+          name: b.display, leads: b.leads, contacted: b.contacted, appointments: b.appointments, underContract: b.underContract,
+          closed: b.closed, revenue: money(b.revenue), spend: money(b.spend), costPerLead: money(b.costPerLead),
+          costPerAppt: money(b.costPerAppt), roi: b.roi == null ? null : Math.round(b.roi * 10) / 10,
+          leadToApptPct: pct(b.leadToApptPct), leadToClosedPct: pct(b.leadToClosedPct),
+        })
+        return JSON.stringify({
+          rangeDays: r.range, totals: r.totals,
+          bySource: r.sources.slice(0, 15).map(slim),
+          byCampaignTag: r.campaigns.slice(0, 15).map(slim),
+          facebookAds: r.adCampaigns.slice(0, 15).map(a => ({ name: a.display, kind: a.kind, leads: a.leads, replied: a.replied, appointments: a.appointments, clients: a.clients, repliedPct: pct(a.repliedPct), apptPct: pct(a.apptPct), clientPct: pct(a.clientPct) })),
+          note: "spend is only what Catherine entered on the Attribution page; 0 means not entered, not free.",
+        })
+      }
+
       case "get_hot_leads": {
         const leads = await prisma.contact.findMany({
           where: {
@@ -737,7 +795,7 @@ Active transactions: ${activeTransactions}
 Appointments in next 48h: ${upcomingAppts}
 
 ━━━ YOUR CAPABILITIES ━━━
-READ: search_contacts · get_contact_details · get_contact_messages · get_appointments · get_transaction_details · get_market_stats · get_hot_leads (who to call now) · get_my_tasks (today + overdue)
+READ: search_contacts · get_contact_details · get_contact_messages · get_appointments · get_transaction_details · get_market_stats · get_hot_leads (who to call now) · get_my_tasks (today + overdue) · get_call_report (calls by day/period: answered, not answered, interest, by source/campaign, best hours, speed-to-lead, funnel, follow-up lists) · get_marketing_report (source/campaign → leads → appointments → deals, spend, cost per lead, ROI)
 ACT: create_task · add_note · update_contact_status · send_sms · send_email · enroll_in_smart_plan · add_tag · create_appointment · send_portal_invites (bulk client-portal invitations by list or filter)
 
 ━━━ HOW YOU OPERATE ━━━
@@ -748,6 +806,7 @@ ACT: create_task · add_note · update_contact_status · send_sms · send_email 
 5. Proactively spot risks and offer the next action — then, if Catherine says yes, DO it with your action tools.
 6. You can actually send texts/emails, send bulk client-portal invites, enroll leads in Smart Plans, tag, and book appointments. When you DRAFT a message, show it and ask "¿Lo envío?" before calling send_sms/send_email — never send outbound messages without a clear go-ahead. For send_portal_invites, first tell Catherine HOW MANY contacts match and confirm before sending. Non-message actions (create_task, add_note, add_tag, create_appointment, enroll) you may do when asked.
 7. Think in pipelines: every lead should have a clear next action.
+8. Call reports: when asked about calls ("reporte de llamadas", "¿cómo me fue hoy?", "¿quién contestó?"), use get_call_report and present: the totals line (llamadas · contestaron % · citas · devolver llamada · no interesados · minutos), who answered / didn't, who is interested or not, then the follow-up lists with names, and 2-3 concrete recommendations (best hours, sources with low connect rate, slow speed-to-lead, people to call back today). For marketing/ROI questions combine get_call_report (by source) with get_marketing_report. Offer to create tasks for the follow-ups or to load them into the dialer (link: /dialer?queue=<contactIds separated by commas>). Never invent numbers; "Sin clasificar" means answered but no interest marker.
 
 ━━━ REAL ESTATE EXPERTISE ━━━
 Miami market dynamics, contract timelines (inspection 10 days, financing 21 days, closing 30-45 days), pre-approval vs pre-qualification, HOA due diligence, condo rules, title/escrow process, commission structures, listing strategies, CMAs, buyer consultation, seller net sheets, 1031 exchanges, investment properties, pre-construction deposits, short sale timelines, foreclosure processes.
@@ -770,7 +829,7 @@ Respond in English or Spanish based on what the user writes. Be direct, sharp, a
   const userId = session.user?.id as string | undefined
   let response = await anthropic.messages.create({
     model: MODEL,
-    max_tokens: 2048,
+    max_tokens: 4096,
     system: systemPrompt,
     tools: TOOLS,
     messages: claudeMessages,
@@ -794,7 +853,7 @@ Respond in English or Spanish based on what the user writes. Be direct, sharp, a
 
     response = await anthropic.messages.create({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: 4096,
       system: systemPrompt,
       tools: TOOLS,
       messages: claudeMessages,

@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     })
     if (outcome) {
       await prisma.activity.create({
-        data: { type: "CALL", title: "Llamada (Catherine)", description: `Llamada manual — ${outcome}`, contactId, userId },
+        data: { type: "CALL", title: "Llamada (Catherine)", description: `Llamada manual — ${outcome}`, metadata: JSON.stringify({ outcome }), contactId, userId },
       })
       await prisma.contact.update({ where: { id: contactId }, data: { lastContacted: new Date() } })
       handleCallOutcome(contactId, outcome === "connected" ? "customer-ended-call" : outcome === "voicemail" ? "voicemail" : "customer-did-not-answer", outcome === "connected" ? 60 : 0)

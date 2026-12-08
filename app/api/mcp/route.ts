@@ -26,7 +26,7 @@ async function handle(msg: any, ctx: { userId: string | null }) {
           "CRM de Catherine Gomez (bienes raíces, Miami). Usa 'hoy' para saber a quién contactar, 'buscar_contacto' antes de " +
           "'resumen_contacto', 'agregar_nota' o 'crear_tarea' si el nombre no es único. Cuando alguien pregunte por una " +
           "publicación (por ejemplo en Marketplace) y comparta su teléfono o correo, guárdalo con 'crear_lead'. Para escribir un post de renta usa 'rentas_disponibles' y solo datos reales; " +
-          "termina el post con el enlace que devuelve. Responde en español. " +
+          "termina el post con el enlace que devuelve. Para resultados de llamadas usa 'reporte_llamadas'. Responde en español. " +
           "Este conector no puede enviar mensajes, llamar ni borrar nada.",
       })
     }

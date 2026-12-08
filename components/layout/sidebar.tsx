@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
+  PhoneCall,
   Building2, LayoutDashboard, Users, GitBranch, Home,
   CheckSquare, Calendar, FileText,
   Zap, Settings, ChevronLeft, ChevronRight, BarChart3,
@@ -69,6 +70,7 @@ const navGroups: NavGroup[] = [
       { href: "/content-studio", icon: Wand2, label: "Content Studio" },
       { href: "/property-alerts", icon: BellRing, label: "Alertas de propiedades" },
       { href: "/attribution", icon: TrendingUp, label: "Resultados por campaña" },
+      { href: "/reports/llamadas", icon: PhoneCall, label: "Reporte de llamadas" },
     ],
   },
   {
