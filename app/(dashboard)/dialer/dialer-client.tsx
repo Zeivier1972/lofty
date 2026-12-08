@@ -161,6 +161,13 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
   const lastCallIdRef = useRef<string | null>(null)
   const lastContactIdRef = useRef<string | null>(null)
   const savedNoteRef = useRef("")
+  // What the buyer-criteria fields looked like when this lead was loaded. Only
+  // fields the agent actually CHANGED are written back to the contact, and an
+  // emptied field never clears the contact — so advancing to the next lead can
+  // never wipe data (including edits made meanwhile on the contact page in
+  // another tab).
+  const prefillRef = useRef<typeof noteFields | null>(null)
+  const prefilledIdRef = useRef<string | null>(null)
   const [sessionRunning, setSessionRunning] = useState(false)
   // Phone layout: one panel at a time — the call, or the queue/contact picker.
   const [mobilePanel, setMobilePanel] = useState<"call" | "queue">("call")
@@ -330,8 +337,12 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
   useEffect(() => {
     const contact = queue[currentCallIndex]
     if (!contact) return
+    // Queue updates (a background save of the PREVIOUS lead, adding a lead)
+    // must not reset what is being typed for the current lead.
+    if (prefilledIdRef.current === contact.id) return
+    prefilledIdRef.current = contact.id
     lastContactIdRef.current = contact.id
-    setNoteFields({
+    const prefill = {
       propertyTypes: mapPropertyTypes(contact.buyerPropertyType),
       area: contact.buyerLocation || "",
       beds: contact.buyerBedroomsMin ? `${contact.buyerBedroomsMin}+` : "",
@@ -340,9 +351,12 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
       budgetMax: contact.buyerBudgetMax != null ? String(contact.buyerBudgetMax) : "",
       timeline: mapTimeline(contact.buyerTimelineMonths),
       purpose: contact.buyerPurpose || "",
-      actions: [],
+      actions: [] as string[],
       extraNotes: "",
-    })
+    }
+    prefillRef.current = prefill
+    noteFieldsRef.current = prefill
+    setNoteFields(prefill)
   }, [currentCallIndex, queue])
 
   // Keep a live mirror for the flush-on-advance logic
@@ -365,19 +379,28 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
     }
 
     // 2. Buyer criteria onto the contact — same fields the contact page uses
-    if (contactId) {
-      const hasPrefs = fields.propertyTypes.length > 0 || fields.area || fields.beds || fields.budgetMax || fields.budgetMin
-      const body: Record<string, any> = {
-        buyerPropertyType: fields.propertyTypes.map(l => TYPE_LABEL_TO_ENUM[l]).filter(Boolean).join(",") || null,
-        buyerLocation: fields.area.trim() || null,
-        buyerBedroomsMin: parseInt(fields.beds) || null,
-        buyerBathroomsMin: parseInt(fields.baths) || null,
-        buyerBudgetMin: fields.budgetMin ? Number(fields.budgetMin) : null,
-        buyerBudgetMax: fields.budgetMax ? Number(fields.budgetMax) : null,
-        buyerTimelineMonths: TIMELINE_TO_MONTHS[fields.timeline] || null,
-        buyerPurpose: fields.purpose || null,
-        ...(hasPrefs ? { matchPrefsCompletedAt: new Date().toISOString() } : {}),
+    // Only for the lead these fields were loaded for, and only what changed.
+    const base = prefillRef.current
+    const body: Record<string, any> = {}
+    if (contactId && base && prefilledIdRef.current === contactId) {
+      const original = queue.find(c => c.id === contactId)
+      const changed = (k: keyof typeof fields) => JSON.stringify(fields[k]) !== JSON.stringify(base[k])
+      if (changed("propertyTypes") && fields.propertyTypes.length) {
+        // keep any stored types the dialer has no button for
+        const extra = (original?.buyerPropertyType || "").split(",").map(t => t.trim()).filter(t => t && !TYPE_ENUM_TO_LABEL[t])
+        body.buyerPropertyType = [...fields.propertyTypes.map(l => TYPE_LABEL_TO_ENUM[l]).filter(Boolean), ...extra].join(",")
       }
+      if (changed("area") && fields.area.trim()) body.buyerLocation = fields.area.trim()
+      if (changed("beds") && parseInt(fields.beds)) body.buyerBedroomsMin = parseInt(fields.beds)
+      if (changed("baths") && parseInt(fields.baths)) body.buyerBathroomsMin = parseInt(fields.baths)
+      if (changed("budgetMin") && fields.budgetMin && !isNaN(Number(fields.budgetMin))) body.buyerBudgetMin = Number(fields.budgetMin)
+      if (changed("budgetMax") && fields.budgetMax && !isNaN(Number(fields.budgetMax))) body.buyerBudgetMax = Number(fields.budgetMax)
+      if (changed("timeline") && TIMELINE_TO_MONTHS[fields.timeline]) body.buyerTimelineMonths = TIMELINE_TO_MONTHS[fields.timeline]
+      if (changed("purpose") && fields.purpose) body.buyerPurpose = fields.purpose
+    }
+    if (contactId && Object.keys(body).length) {
+      const hasPrefs = body.buyerPropertyType || body.buyerLocation || body.buyerBedroomsMin || body.buyerBudgetMin || body.buyerBudgetMax
+      if (hasPrefs) body.matchPrefsCompletedAt = new Date().toISOString()
       try {
         const res = await fetch(`/api/contacts/${contactId}`, {
           method: "PUT",
@@ -385,18 +408,11 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
           body: JSON.stringify(body),
         })
         if (!res.ok) throw new Error()
-        // Mirror into the local queue so re-prefill shows what was saved
-        setQueue(prev => prev.map(c => c.id === contactId ? {
-          ...c,
-          buyerPropertyType: body.buyerPropertyType,
-          buyerLocation: body.buyerLocation,
-          buyerBedroomsMin: body.buyerBedroomsMin,
-          buyerBathroomsMin: body.buyerBathroomsMin,
-          buyerBudgetMin: body.buyerBudgetMin,
-          buyerBudgetMax: body.buyerBudgetMax,
-          buyerTimelineMonths: body.buyerTimelineMonths,
-          buyerPurpose: body.buyerPurpose,
-        } : c))
+        // What's saved is the new baseline (so it isn't re-sent).
+        if (prefilledIdRef.current === contactId && prefillRef.current) prefillRef.current = { ...prefillRef.current, ...fields, actions: prefillRef.current.actions, extraNotes: prefillRef.current.extraNotes }
+        // Mirror into the local queue so it shows what was saved
+        const { matchPrefsCompletedAt: _m, ...saved } = body
+        setQueue(prev => prev.map(c => c.id === contactId ? { ...c, ...saved } : c))
         if (showFeedback) {
           setSavedMsg("✅ Notas y preferencias guardadas en el contacto")
           setTimeout(() => setSavedMsg(null), 3000)
@@ -407,6 +423,11 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
           setTimeout(() => setSavedMsg(null), 4000)
         }
       }
+    }
+
+    if (showFeedback && !Object.keys(body).length && !fields.extraNotes.trim()) {
+      setSavedMsg("✅ Guardado — no había cambios en las preferencias")
+      setTimeout(() => setSavedMsg(null), 3000)
     }
 
     // 3. Free-text note → a REAL note on the contact, so you SEE it appear in
@@ -421,7 +442,9 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
         })
         if (r.ok) {
           savedNoteRef.current = noteText
-          setNoteFields(f => ({ ...f, extraNotes: "" })) // clear so it's clearly captured
+          // clear so it's clearly captured — but only if we're still on that
+          // lead and the text is unchanged (never wipe the NEXT lead's note)
+          if (lastContactIdRef.current === contactId) setNoteFields(f => f.extraNotes.trim() === noteText ? { ...f, extraNotes: "" } : f)
           refreshLeadHistory(contactId)                  // show it in the panel now
           if (showFeedback) {
             setSavedMsg("✅ Nota guardada — mírala abajo en “Notas e historial”")
@@ -635,7 +658,6 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
     setCallStatus("calling")
     setCallError(null)
     setDisposition("")
-    setNoteFields({ propertyTypes: [], area: "", beds: "", baths: "", budgetMin: "", budgetMax: "", timeline: "", purpose: "", actions: [], extraNotes: "" })
 
     let session = activeSession
     if (!session) { session = await createSession() }
