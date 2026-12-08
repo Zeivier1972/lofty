@@ -87,6 +87,14 @@ export async function register() {
       .catch(e => console.error("[cron] call-summary error:", e))
   })
 
+  // 15:23 UTC (10:23am EST / 11:23am EDT): renters → buyers. Rental leads get
+  // a personal "with your rent you could own" comparison (email; SMS only with
+  // consent), then one reminder 30 days later. Max 15 a day.
+  schedule("23 15 * * *", () => {
+    fetch(`${base}/api/cron/rent-to-buy`, { headers })
+      .catch(e => console.error("[cron] rent-to-buy error:", e))
+  })
+
   // Every 30 min: Sofía answers new comments on the YouTube channel (YouTube
   // has no comment webhook, so it is polled).
   schedule("11,41 * * * *", () => {
