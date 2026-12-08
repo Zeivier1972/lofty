@@ -51,6 +51,7 @@ const CATEGORY: Record<string, { label: string; Icon: React.ElementType; bg: str
   SOCIAL:              { label: "Redes sociales",     Icon: Share2,         bg: "bg-fuchsia-100",text: "text-fuchsia-600" },
   DAILY_BRIEFING:      { label: "Resumen del día",    Icon: Sun,            bg: "bg-yellow-100", text: "text-yellow-700" },
   BOT_STARTED:         { label: "Bot",                Icon: Bot,            bg: "bg-gray-100",   text: "text-gray-600" },
+  RENT_TO_BUY:         { label: "Renta → compra",     Icon: Home,           bg: "bg-emerald-100",text: "text-emerald-700" },
   PAYMENT:             { label: "Pago",               Icon: DollarSign,     bg: "bg-emerald-100",text: "text-emerald-600" },
 }
 
@@ -65,6 +66,18 @@ function categoryRoute(type: string): string {
   if (type === "DAILY_BRIEFING") return "/hoy"
   return "leads"
 }
+// Leads a notification points at: its contact, or a list in metadata.contactIds
+// (summary notifications like "Renta → compra: 12 rentadores").
+function notifContactIds(n: any): string[] {
+  const ids: string[] = []
+  if (n.contact?.id || n.contactId) ids.push(n.contact?.id || n.contactId)
+  try {
+    const m = typeof n.metadata === "string" ? JSON.parse(n.metadata) : n.metadata
+    if (Array.isArray(m?.contactIds)) ids.push(...m.contactIds.filter((x: any) => typeof x === "string"))
+  } catch { /* not JSON */ }
+  return ids
+}
+
 // Single notification with no lead attached → the page for its type.
 function fallbackRoute(type: string): string {
   const r = categoryRoute(type)
@@ -183,7 +196,7 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
         setUnreadCount(c => Math.max(0, c - ids.length))
       }
       const route = categoryRoute(type)
-      const contactIds = Array.from(new Set(rows.map(n => n.contact?.id || n.contactId).filter(Boolean))) as string[]
+      const contactIds = Array.from(new Set(rows.flatMap(notifContactIds))).slice(0, 300)
       let dest = route === "leads" ? "/contacts" : route
       if (route === "leads" && contactIds.length) {
         dest = `/contacts?ids=${contactIds.join(",")}&idsLabel=${encodeURIComponent(getCategory(type).label)}`
@@ -372,7 +385,12 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
                   const cat = getCategory(n.type)
                   const Icon = cat.Icon
                   const contactName = n.contact ? `${n.contact.firstName} ${n.contact.lastName || ""}`.trim() : null
-                  const href = n.contact?.id ? `/contacts/${n.contact.id}` : fallbackRoute(n.type)
+                  const listIds = notifContactIds(n)
+                  const href = n.contact?.id
+                    ? `/contacts/${n.contact.id}`
+                    : listIds.length
+                      ? `/contacts?ids=${listIds.join(",")}&idsLabel=${encodeURIComponent(getCategory(n.type).label)}`
+                      : fallbackRoute(n.type)
                   return (
                     <Link
                       key={n.id}
