@@ -10,12 +10,16 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url)
   const unreadOnly = searchParams.get("unread") === "true"
+  // ?type=NEW_LEAD,RETURNING_LEAD — one bell category (the chip you tapped)
+  const types = (searchParams.get("type") || "").split(",").map(t => t.trim()).filter(Boolean)
 
+  const where: any = unreadOnly ? { isRead: false } : {}
+  if (types.length) where.type = { in: types }
   const notifications = await prisma.aINotification.findMany({
-    where: unreadOnly ? { isRead: false } : {},
+    where,
     include: { contact: { select: { id: true, firstName: true, lastName: true } } },
     orderBy: { createdAt: "desc" },
-    take: 50,
+    take: types.length ? 300 : 50,
   })
 
   return NextResponse.json(notifications)

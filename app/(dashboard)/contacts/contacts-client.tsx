@@ -49,7 +49,7 @@ interface ContactsClientProps {
   page: number
   pageSize: number
   tags: any[]
-  filters: { status?: string; statusNot?: string; search?: string; source?: string; tags?: string; tagMode?: string; smartPlanId?: string; smartPlanEnrolled?: string }
+  filters: { status?: string; statusNot?: string; search?: string; source?: string; tags?: string; tagMode?: string; smartPlanId?: string; smartPlanEnrolled?: string; ids?: string; idsLabel?: string }
   activeTab: string
   stageCounts: Record<string, number>
   stages: Stage[]
@@ -1960,6 +1960,8 @@ export default function ContactsClient({ contacts, total, page, pageSize, tags, 
       tagMode: filters.tagMode,
       smartPlanId: filters.smartPlanId,
       smartPlanEnrolled: filters.smartPlanEnrolled,
+      ids: filters.ids,
+      idsLabel: filters.idsLabel,
       tab: activeTab !== "all" ? activeTab : undefined,
     }
     const merged = { ...base, ...overrides }
@@ -1995,7 +1997,7 @@ export default function ContactsClient({ contacts, total, page, pageSize, tags, 
     router.push(`/contacts?${params.toString()}`)
   }
 
-  const hasActiveFilter = !!(filters.source || filters.status || filters.statusNot || filters.tags || filters.smartPlanId)
+  const hasActiveFilter = !!(filters.source || filters.status || filters.statusNot || filters.tags || filters.smartPlanId || filters.ids)
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -2501,6 +2503,12 @@ export default function ContactsClient({ contacts, total, page, pageSize, tags, 
       {/* Active filter pill */}
       {hasActiveFilter && (
         <div className="flex flex-wrap gap-2 -mt-1">
+          {filters.ids && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+              🔔 {filters.idsLabel || "Desde notificaciones"} · {filters.ids.split(",").filter(Boolean).length}
+              <a href="/contacts" className="hover:opacity-70" aria-label="Ver todos los contactos"><X className="w-3 h-3" /></a>
+            </span>
+          )}
           {filters.source && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-lofty-100 text-lofty-700">
               Source: {filters.source.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}
