@@ -79,6 +79,14 @@ export async function register() {
       .catch(e => console.error("[cron] sofia-briefing error:", e))
   })
 
+  // 00:07 UTC (7:07pm EST / 8:07pm EDT — still the same ET day): the day's
+  // call summary email for Catherine — who answered, who's interested, who to
+  // call tomorrow. Skips days with no calls and no new leads.
+  schedule("7 0 * * *", () => {
+    fetch(`${base}/api/cron/call-summary`, { headers })
+      .catch(e => console.error("[cron] call-summary error:", e))
+  })
+
   // Every 30 min: Sofía answers new comments on the YouTube channel (YouTube
   // has no comment webhook, so it is polled).
   schedule("11,41 * * * *", () => {

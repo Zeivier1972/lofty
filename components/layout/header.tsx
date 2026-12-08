@@ -6,7 +6,7 @@ import { signOut } from "next-auth/react"
 import {
   Bell, Search, LogOut, Settings, User, ChevronDown, CheckCheck,
   X, Menu, UserPlus, MessageCircle, Home, Eye, Clock, Calendar,
-  TrendingUp, Flag, AtSign, AlertCircle,
+  TrendingUp, Flag, AtSign, AlertCircle, Flame, RotateCcw, Globe, Youtube, Share2, Sun, Mail, Search as SearchIcon, DollarSign, Bot, ChevronRight,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -36,6 +36,39 @@ const CATEGORY: Record<string, { label: string; Icon: React.ElementType; bg: str
   APPOINTMENT_REQUEST: { label: "Cita",               Icon: Calendar,       bg: "bg-teal-100",   text: "text-teal-600" },
   OPPORTUNITY:         { label: "Oportunidad",        Icon: Flag,           bg: "bg-orange-100", text: "text-orange-600" },
   ACTION:              { label: "Acción",             Icon: AlertCircle,    bg: "bg-gray-100",   text: "text-gray-600" },
+  RETURNING_LEAD:      { label: "Lead que regresó",   Icon: RotateCcw,      bg: "bg-cyan-100",   text: "text-cyan-700" },
+  WEBSITE_LEAD:        { label: "Lead de la web",     Icon: Globe,          bg: "bg-blue-100",   text: "text-blue-600" },
+  SELLER_LEAD:         { label: "Vendedor",           Icon: Home,           bg: "bg-rose-100",   text: "text-rose-600" },
+  LEAD_REPLY:          { label: "Respondió",          Icon: MessageCircle,  bg: "bg-indigo-100", text: "text-indigo-600" },
+  FACEBOOK_REPLY:      { label: "Facebook",           Icon: MessageCircle,  bg: "bg-blue-100",   text: "text-blue-700" },
+  INSTAGRAM_REPLY:     { label: "Instagram",          Icon: MessageCircle,  bg: "bg-pink-100",   text: "text-pink-600" },
+  EMAIL_KEYWORD:       { label: "Email",              Icon: Mail,           bg: "bg-indigo-100", text: "text-indigo-600" },
+  HOT_ALERT:           { label: "Lead caliente",      Icon: Flame,          bg: "bg-red-100",    text: "text-red-600" },
+  HOT_BUYER:           { label: "Listo para comprar", Icon: Flame,          bg: "bg-red-100",    text: "text-red-600" },
+  SEARCH_SAVED:        { label: "Búsqueda guardada",  Icon: SearchIcon,     bg: "bg-sky-100",    text: "text-sky-600" },
+  APPOINTMENT_SCHEDULED:{ label: "Cita agendada",     Icon: Calendar,       bg: "bg-teal-100",   text: "text-teal-600" },
+  YOUTUBE_COMMENT:     { label: "YouTube",            Icon: Youtube,        bg: "bg-red-100",    text: "text-red-600" },
+  SOCIAL:              { label: "Redes sociales",     Icon: Share2,         bg: "bg-fuchsia-100",text: "text-fuchsia-600" },
+  DAILY_BRIEFING:      { label: "Resumen del día",    Icon: Sun,            bg: "bg-yellow-100", text: "text-yellow-700" },
+  BOT_STARTED:         { label: "Bot",                Icon: Bot,            bg: "bg-gray-100",   text: "text-gray-600" },
+  PAYMENT:             { label: "Pago",               Icon: DollarSign,     bg: "bg-emerald-100",text: "text-emerald-600" },
+}
+
+// Where a bell category takes you. "leads" = the Contacts list filtered to
+// exactly the leads in those notifications; otherwise the page that handles it.
+const MESSAGE_TYPES = ["MESSAGE_RECEIVED", "WHATSAPP_RECEIVED", "PORTAL_MESSAGE", "LEAD_REPLY", "FACEBOOK_REPLY", "INSTAGRAM_REPLY", "EMAIL_KEYWORD"]
+function categoryRoute(type: string): string {
+  if (MESSAGE_TYPES.includes(type)) return "/inbox"
+  if (type === "APPOINTMENT_REQUEST" || type === "APPOINTMENT_SCHEDULED") return "/calendar"
+  if (type === "FOLLOW_UP") return "/tasks"
+  if (type === "YOUTUBE_COMMENT" || type === "SOCIAL") return "/social"
+  if (type === "DAILY_BRIEFING") return "/hoy"
+  return "leads"
+}
+// Single notification with no lead attached → the page for its type.
+function fallbackRoute(type: string): string {
+  const r = categoryRoute(type)
+  return r === "leads" ? "/contacts" : r
 }
 
 function getCategory(type: string) {
@@ -133,6 +166,33 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
     })
     setNotifications(ns => ns.map(n => ({ ...n, isRead: true })))
     setUnreadCount(0)
+  }
+
+  // Tap a category chip (e.g. "Lead nuevo 5") → go straight to those leads.
+  const [openingType, setOpeningType] = useState<string | null>(null)
+  async function openCategory(type: string) {
+    setOpeningType(type)
+    try {
+      const list: any[] = await fetch(`/api/ai/notifications?unread=true&type=${encodeURIComponent(type)}`).then(r => r.json()).catch(() => [])
+      const rows = Array.isArray(list) ? list : []
+      // Seen now — mark them read so the badge clears
+      const ids = rows.map(n => n.id)
+      if (ids.length) {
+        fetch("/api/ai/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => {})
+        setNotifications(ns => ns.map(n => ids.includes(n.id) ? { ...n, isRead: true } : n))
+        setUnreadCount(c => Math.max(0, c - ids.length))
+      }
+      const route = categoryRoute(type)
+      const contactIds = Array.from(new Set(rows.map(n => n.contact?.id || n.contactId).filter(Boolean))) as string[]
+      let dest = route === "leads" ? "/contacts" : route
+      if (route === "leads" && contactIds.length) {
+        dest = `/contacts?ids=${contactIds.join(",")}&idsLabel=${encodeURIComponent(getCategory(type).label)}`
+      }
+      setPanelOpen(false)
+      router.push(dest)
+    } finally {
+      setOpeningType(null)
+    }
   }
 
   async function markOneRead(id: string) {
@@ -274,15 +334,24 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
             {/* Category summary bar — like Lofty's grouped badges */}
             {Object.keys(unreadGroups).length > 0 && (
               <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap gap-2">
+                <p className="w-full text-[11px] text-gray-400 -mb-0.5">Toca una categoría para ir directo a esos leads</p>
                 {Object.entries(unreadGroups).map(([type, count]) => {
                   const cat = getCategory(type)
                   const Icon = cat.Icon
                   return (
-                    <span key={type} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${cat.bg} ${cat.text}`}>
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => openCategory(type)}
+                      disabled={openingType !== null}
+                      title={categoryRoute(type) === "leads" ? `Ver estos ${count} leads` : "Abrir"}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${cat.bg} ${cat.text} hover:brightness-95 hover:shadow-sm transition disabled:opacity-60`}
+                    >
                       <Icon className="w-3 h-3" />
                       {cat.label}
-                      <span className="ml-0.5 bg-white/60 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">{count}</span>
-                    </span>
+                      <span className="ml-0.5 bg-white/60 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none">{openingType === type ? "…" : count}</span>
+                      <ChevronRight className="w-3 h-3 -ml-0.5" />
+                    </button>
                   )
                 })}
               </div>
@@ -303,7 +372,7 @@ export default function Header({ user, onMenuClick }: HeaderProps) {
                   const cat = getCategory(n.type)
                   const Icon = cat.Icon
                   const contactName = n.contact ? `${n.contact.firstName} ${n.contact.lastName || ""}`.trim() : null
-                  const href = n.contact?.id ? `/contacts/${n.contact.id}` : "/ai-agent"
+                  const href = n.contact?.id ? `/contacts/${n.contact.id}` : fallbackRoute(n.type)
                   return (
                     <Link
                       key={n.id}

@@ -6,7 +6,7 @@ import ContactsClient from "./contacts-client"
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: { status?: string; statusNot?: string; search?: string; source?: string; page?: string; tab?: string; tags?: string; tagMode?: string; smartPlanId?: string; smartPlanEnrolled?: string }
+  searchParams: { status?: string; statusNot?: string; search?: string; source?: string; page?: string; tab?: string; tags?: string; tagMode?: string; smartPlanId?: string; smartPlanEnrolled?: string; ids?: string; idsLabel?: string }
 }) {
   let contacts: any[] = []
   let total = 0
@@ -58,6 +58,9 @@ export default async function ContactsPage({
     }
 
     if (searchParams.source) tabWhere.source = searchParams.source
+    // ?ids=a,b,c — a specific set of leads (e.g. tapped from the notification bell)
+    const idList = (searchParams.ids || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 300)
+    if (idList.length) tabWhere.id = { in: idList }
     // Status was read off the URL and handed to the client as an active filter,
     // but never reached the query — so picking one lit up the chip and changed
     // nothing in the list. `status` is non-nullable with a default, so `not`
@@ -174,7 +177,7 @@ export default async function ContactsPage({
       page={page}
       pageSize={pageSize}
       tags={JSON.parse(JSON.stringify(tags))}
-      filters={{ status: searchParams.status, statusNot: searchParams.statusNot, search: searchParams.search, source: searchParams.source, tags: searchParams.tags, tagMode: searchParams.tagMode, smartPlanId: searchParams.smartPlanId, smartPlanEnrolled: searchParams.smartPlanEnrolled }}
+      filters={{ status: searchParams.status, statusNot: searchParams.statusNot, search: searchParams.search, source: searchParams.source, tags: searchParams.tags, tagMode: searchParams.tagMode, smartPlanId: searchParams.smartPlanId, smartPlanEnrolled: searchParams.smartPlanEnrolled, ids: searchParams.ids, idsLabel: searchParams.idsLabel }}
       smartPlans={JSON.parse(JSON.stringify(smartPlans))}
       activeTab={searchParams.tab || "all"}
       stageCounts={stageCounts}
