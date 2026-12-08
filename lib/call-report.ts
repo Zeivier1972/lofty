@@ -45,6 +45,15 @@ export interface Bucket {
   notInterested: number
   connectRate: number // answered / dials
   interestRate: number // (appointments + callbacks) / answered
+  /** Who is behind the numbers (campaign/source/caller tables only): one row per lead. */
+  people?: { answered: Person[]; notAnswered: Person[] }
+}
+
+export interface Person {
+  contactId: string
+  name: string
+  phone: string
+  interest: Interest
 }
 
 export interface FollowUp {
@@ -183,18 +192,41 @@ function emptyBucket(key: string): Bucket {
   return { key, dials: 0, contacts: 0, answered: 0, voicemail: 0, noAnswer: 0, appointments: 0, callbacks: 0, notInterested: 0, connectRate: 0, interestRate: 0 }
 }
 
-function aggregate(rows: CallRow[], keyOf: (r: CallRow) => string | string[]): Bucket[] {
-  const map = new Map<string, { b: Bucket; contacts: Set<string> }>()
+// Strongest interest wins when one lead was called several times.
+const INTEREST_RANK: Record<string, number> = { appointment: 4, callback: 3, not_interested: 2, unclassified: 1 }
+
+function aggregate(rows: CallRow[], keyOf: (r: CallRow) => string | string[], withPeople = false): Bucket[] {
+  const map = new Map<string, { b: Bucket; contacts: Set<string>; people: Map<string, Person & { answered: boolean }> }>()
   for (const r of rows) {
     const keys = keyOf(r)
     for (const k of Array.isArray(keys) ? keys : [keys]) {
       let e = map.get(k)
-      if (!e) { e = { b: emptyBucket(k), contacts: new Set() }; map.set(k, e) }
+      if (!e) { e = { b: emptyBucket(k), contacts: new Set(), people: new Map() }; map.set(k, e) }
       addTo(e.b, r)
       e.contacts.add(r.contactId || r.phone)
+      if (withPeople && r.contactId) {
+        const prev = e.people.get(r.contactId)
+        const answered = r.outcome === "answered"
+        if (!prev) e.people.set(r.contactId, { contactId: r.contactId, name: r.name, phone: r.phone, interest: r.interest, answered })
+        else {
+          prev.answered = prev.answered || answered
+          if ((INTEREST_RANK[r.interest || ""] || 0) > (INTEREST_RANK[prev.interest || ""] || 0)) prev.interest = r.interest
+        }
+      }
     }
   }
-  return Array.from(map.values()).map(({ b, contacts }) => finish({ ...b, contacts: contacts.size }))
+  return Array.from(map.values()).map(({ b, contacts, people }) => {
+    const out = finish({ ...b, contacts: contacts.size })
+    if (withPeople) {
+      const list = Array.from(people.values())
+      const strip = ({ answered: _a, ...p }: Person & { answered: boolean }) => p
+      out.people = {
+        answered: list.filter(p => p.answered).map(strip),
+        notAnswered: list.filter(p => !p.answered).map(strip),
+      }
+    }
+    return out
+  })
 }
 
 function addTo(b: Bucket, r: CallRow) {
@@ -333,9 +365,9 @@ export async function buildCallReport(opts?: { period?: string | null; from?: st
     .map(b => ({ hour: `${fmtHour(b.hour)}–${fmtHour((b.hour + 1) % 24)}`, dials: b.dials, connectRate: b.connectRate }))
 
   const byDials = (a: Bucket, b: Bucket) => b.dials - a.dials
-  const byCaller = aggregate(rows, r => r.caller).sort(byDials)
-  const bySource = aggregate(rows, r => r.source).sort(byDials)
-  const byTag = aggregate(rows.filter(r => r.tags.length), r => r.tags).sort(byDials).slice(0, 15)
+  const byCaller = aggregate(rows, r => r.caller, true).sort(byDials)
+  const bySource = aggregate(rows, r => r.source, true).sort(byDials)
+  const byTag = aggregate(rows.filter(r => r.tags.length), r => r.tags, true).sort(byDials).slice(0, 30)
 
   // ── Funnel (sales) for the contacts called in the period ──
   const calledIds = new Set(rows.map(r => r.contactId).filter((x): x is string => !!x))

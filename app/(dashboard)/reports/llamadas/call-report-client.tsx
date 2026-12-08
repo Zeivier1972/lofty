@@ -7,12 +7,12 @@
  * straight into the dialer. Same numbers Aria reads (lib/call-report.ts).
  */
 
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Download, Loader2, PhoneCall, PhoneOff, Voicemail, CalendarCheck, PhoneIncoming, XCircle, Clock, Zap } from "lucide-react"
-import type { CallReport, Bucket, FollowUp, CallRow } from "@/lib/call-report"
+import { Download, Loader2, PhoneCall, PhoneOff, Voicemail, CalendarCheck, PhoneIncoming, XCircle, Clock, Zap, ChevronDown, ChevronRight, Users } from "lucide-react"
+import type { CallReport, Bucket, FollowUp, CallRow, Person } from "@/lib/call-report"
 
 const PERIODS = [
   { v: "today", l: "Hoy" }, { v: "yesterday", l: "Ayer" }, { v: "7d", l: "7 días" }, { v: "30d", l: "30 días" }, { v: "90d", l: "90 días" },
@@ -57,13 +57,74 @@ function Kpi({ label, value, sub, icon: Icon, tone }: { label: string; value: st
   )
 }
 
+const INTEREST_BADGE: Record<string, { label: string; cls: string }> = {
+  appointment: { label: "Cita", cls: "bg-emerald-100 text-emerald-700" },
+  callback: { label: "Devolver llamada", cls: "bg-blue-100 text-blue-700" },
+  not_interested: { label: "No interesado", cls: "bg-gray-100 text-gray-600" },
+}
+
+// The people behind one row: who answered / who didn't, and one tap to send
+// them to Contacts (bulk email, text, Smart Plan, tag) or to the dialer.
+function PeoplePanel({ b }: { b: Bucket }) {
+  const [tab, setTab] = useState<"answered" | "notAnswered">("answered")
+  const people: Person[] = b.people?.[tab] || []
+  const ids = people.map(p => p.contactId).slice(0, 300)
+  const label = `${tab === "answered" ? "Contestaron" : "No contestaron"} — ${b.key}`
+  return (
+    <div className="rounded-lg bg-gray-50 p-3">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {(["answered", "notAnswered"] as const).map(t => (
+          <button key={t} type="button" onClick={() => setTab(t)}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${tab === t ? "bg-lofty-600 text-white" : "bg-white text-gray-600 border"}`}>
+            {t === "answered" ? `Contestaron (${b.people?.answered.length || 0})` : `No contestaron (${b.people?.notAnswered.length || 0})`}
+          </button>
+        ))}
+        {ids.length > 0 && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Link href={`/contacts?ids=${ids.join(",")}&idsLabel=${encodeURIComponent(label)}`}
+              className="inline-flex items-center gap-1 rounded-lg bg-lofty-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-lofty-700"
+              title="Ábrelos en Contactos, selecciona todos y envíales un email, un texto, una etiqueta o un Smart Plan">
+              <Users className="h-3.5 w-3.5" /> Enviar a campaña ({ids.length})
+            </Link>
+            <Link href={`/dialer?queue=${ids.join(",")}`}
+              className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">
+              <PhoneCall className="h-3.5 w-3.5" /> Llamar a todos
+            </Link>
+          </div>
+        )}
+      </div>
+      {people.length === 0 ? (
+        <p className="py-2 text-sm text-gray-400">Nadie en esta lista.</p>
+      ) : (
+        <ul className="grid gap-x-6 sm:grid-cols-2">
+          {people.slice(0, 200).map(p => (
+            <li key={p.contactId} className="flex items-center justify-between gap-2 border-b border-gray-200/70 py-1.5 last:border-0">
+              <Link href={`/contacts/${p.contactId}`} className="truncate font-medium text-gray-900 hover:underline">{p.name}</Link>
+              <span className="flex shrink-0 items-center gap-2">
+                {p.interest && INTEREST_BADGE[p.interest] && (
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${INTEREST_BADGE[p.interest].cls}`}>{INTEREST_BADGE[p.interest].label}</span>
+                )}
+                {p.phone && <a href={`tel:${p.phone}`} className="text-xs text-gray-500 hover:underline">{p.phone}</a>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {people.length > 200 && <p className="mt-1 text-xs text-gray-500">…y {people.length - 200} más — ábrelos todos con “Enviar a campaña”.</p>}
+    </div>
+  )
+}
+
 function BucketTable({ title, rows, firstCol, hint }: { title: string; rows: Bucket[]; firstCol: string; hint?: string }) {
+  const [open, setOpen] = useState<string | null>(null)
   if (!rows.length) return null
+  const clickable = rows.some(r => r.people)
   return (
     <Card className="border-0 shadow-sm">
       <CardHeader className="pb-2">
         <CardTitle className="text-base font-semibold">{title}</CardTitle>
         {hint && <p className="text-xs text-gray-500">{hint}</p>}
+        {clickable && <p className="text-xs text-lofty-700">Toca una fila para ver quién contestó y enviarlos a una campaña.</p>}
       </CardHeader>
       <CardContent className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
@@ -75,16 +136,32 @@ function BucketTable({ title, rows, firstCol, hint }: { title: string; rows: Buc
             </tr>
           </thead>
           <tbody>
-            {rows.map(b => (
-              <tr key={b.key} className="border-b last:border-0">
-                <td className="py-2 pr-2 font-medium text-gray-800">{b.key}</td>
-                <td className="px-2 text-right">{b.dials}</td><td className="px-2 text-right">{b.contacts}</td>
-                <td className="px-2 text-right">{b.answered}</td>
-                <td className={`px-2 text-right font-medium ${b.connectRate >= 30 ? "text-green-700" : b.connectRate < 15 && b.dials >= 10 ? "text-red-600" : ""}`}>{b.connectRate}%</td>
-                <td className="px-2 text-right">{b.appointments}</td><td className="px-2 text-right">{b.callbacks}</td>
-                <td className="px-2 text-right">{b.notInterested}</td><td className="pl-2 text-right">{b.interestRate}%</td>
-              </tr>
-            ))}
+            {rows.map(b => {
+              const isOpen = open === b.key
+              return (
+                <Fragment key={b.key}>
+                  <tr
+                    className={`border-b last:border-0 ${b.people ? "cursor-pointer hover:bg-gray-50" : ""} ${isOpen ? "bg-gray-50" : ""}`}
+                    onClick={b.people ? () => setOpen(isOpen ? null : b.key) : undefined}
+                  >
+                    <td className="py-2 pr-2 font-medium text-gray-800">
+                      <span className="inline-flex items-center gap-1">
+                        {b.people && (isOpen ? <ChevronDown className="h-3.5 w-3.5 text-gray-400" /> : <ChevronRight className="h-3.5 w-3.5 text-gray-400" />)}
+                        {b.key}
+                      </span>
+                    </td>
+                    <td className="px-2 text-right">{b.dials}</td><td className="px-2 text-right">{b.contacts}</td>
+                    <td className={`px-2 text-right ${b.people ? "font-semibold text-lofty-700 underline decoration-dotted" : ""}`}>{b.answered}</td>
+                    <td className={`px-2 text-right font-medium ${b.connectRate >= 30 ? "text-green-700" : b.connectRate < 15 && b.dials >= 10 ? "text-red-600" : ""}`}>{b.connectRate}%</td>
+                    <td className="px-2 text-right">{b.appointments}</td><td className="px-2 text-right">{b.callbacks}</td>
+                    <td className="px-2 text-right">{b.notInterested}</td><td className="pl-2 text-right">{b.interestRate}%</td>
+                  </tr>
+                  {isOpen && b.people && (
+                    <tr className="border-b"><td colSpan={9} className="pb-3"><PeoplePanel b={b} /></td></tr>
+                  )}
+                </Fragment>
+              )
+            })}
           </tbody>
         </table>
       </CardContent>

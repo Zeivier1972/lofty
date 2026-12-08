@@ -95,6 +95,12 @@ export async function register() {
       .catch(e => console.error("[cron] rent-to-buy error:", e))
   })
 
+  // Every 5 min: publish posts scheduled by hand in Redes sociales.
+  schedule("*/5 * * * *", () => {
+    fetch(`${base}/api/cron/social-scheduled`, { headers })
+      .catch(e => console.error("[cron] social-scheduled error:", e))
+  })
+
   // Every 30 min: Sofía answers new comments on the YouTube channel (YouTube
   // has no comment webhook, so it is polled).
   schedule("11,41 * * * *", () => {

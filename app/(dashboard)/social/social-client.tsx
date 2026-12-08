@@ -103,6 +103,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
   const [scheduledAt, setScheduledAt] = useState("")
   const [generating, setGenerating] = useState(false)
   const [posting, setPosting] = useState(false)
+  const [postNotice, setPostNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
   // AI generator state
   const [showAIPanel, setShowAIPanel] = useState(false)
@@ -249,6 +250,16 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
   async function submitPost(publish = false) {
     if (!postContent.trim()) return
     setPosting(true)
+    setPostNotice(null)
+    // datetime-local is the browser's local (Miami) time → send an exact ISO time
+    const scheduleIso = scheduledAt ? new Date(scheduledAt).toISOString() : undefined
+    if (scheduleIso && new Date(scheduleIso).getTime() < Date.now() - 60000) {
+      setPostNotice({ ok: false, text: "Esa hora ya pasó — elige una hora en el futuro." })
+      setPosting(false)
+      return
+    }
+    const problems: string[] = []
+    let done = 0
     try {
       for (const platform of selectedPlatforms) {
         const account = accounts.find(a => a.platform === platform && a.isConnected)
@@ -260,25 +271,41 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
             content: postContent,
             mediaUrl: mediaUrl || undefined,
             postType,
-            scheduledAt: scheduledAt || undefined,
+            scheduledAt: publish ? scheduleIso : undefined,
             accountId: account?.id,
             aiGenerated: false,
           }),
         })
-        const post = await res.json()
-        setPosts(prev => [post, ...prev])
+        let post = await res.json()
+        if (!res.ok || !post?.id) { problems.push(`${platform}: ${post?.error || "no se pudo guardar"}`); continue }
 
-        if (publish && account) {
-          await fetch("/api/social/publish", {
+        // Scheduled → saved; the scheduler publishes it at that time.
+        // Publish now → publish and report what the platform said.
+        if (publish && !scheduleIso) {
+          const pr = await fetch("/api/social/publish", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ postId: post.id }),
           })
-        }
+          const out = await pr.json().catch(() => null)
+          if (out?.id) post = out
+          if (!out?.id || out.status === "FAILED") problems.push(`${platform}: ${out?.errorMessage || out?.error || "no se pudo publicar"}`)
+          else done++
+        } else done++
+        setPosts(prev => [post, ...prev])
       }
-      setPostContent("")
-      setMediaUrl("")
-      setScheduledAt("")
+      if (problems.length) setPostNotice({ ok: false, text: problems.join(" · ") })
+      else if (done) {
+        setPostNotice({
+          ok: true,
+          text: !publish ? "Guardado como borrador."
+            : scheduleIso ? `Programado para ${new Date(scheduleIso).toLocaleString("es-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Se publica solo a esa hora.`
+            : "¡Publicado!",
+        })
+        setPostContent("")
+        setMediaUrl("")
+        setScheduledAt("")
+      }
     } finally {
       setPosting(false)
     }
@@ -314,8 +341,9 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ postId }),
     })
-    const updated = await res.json()
-    setPosts(prev => prev.map(p => p.id === postId ? updated : p))
+    const updated = await res.json().catch(() => null)
+    if (updated?.id) setPosts(prev => prev.map(p => p.id === postId ? updated : p))
+    else setPostNotice({ ok: false, text: updated?.error || "No se pudo publicar" })
   }
 
   const statusConfig: Record<string, { color: string; icon: React.ReactNode; label: string }> = {
@@ -323,6 +351,8 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
     SCHEDULED: { color: "bg-blue-100 text-blue-700", icon: <Clock className="w-3 h-3" />, label: "Scheduled" },
     PUBLISHED: { color: "bg-green-100 text-green-700", icon: <CheckCircle2 className="w-3 h-3" />, label: "Published" },
     FAILED: { color: "bg-red-100 text-red-700", icon: <XCircle className="w-3 h-3" />, label: "Failed" },
+    PUBLISHING: { color: "bg-amber-100 text-amber-700", icon: <Clock className="w-3 h-3" />, label: "Publishing…" },
+    IG_PROCESSING: { color: "bg-amber-100 text-amber-700", icon: <Clock className="w-3 h-3" />, label: "Instagram processing" },
   }
 
   const publishedPosts = posts.filter(p => p.status === "PUBLISHED")
@@ -564,7 +594,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
 
               {/* Schedule */}
               <div className="mb-5">
-                <label className="text-xs font-semibold text-gray-600 mb-1 block">Schedule (leave blank to post now)</label>
+                <label className="text-xs font-semibold text-gray-600 mb-1 block">Schedule (leave blank to post now) — Miami time</label>
                 <input
                   type="datetime-local"
                   value={scheduledAt}
@@ -572,6 +602,12 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                   className="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-lofty-500"
                 />
               </div>
+
+              {postNotice && (
+                <div className={cn("mb-4 rounded-lg px-3 py-2 text-sm", postNotice.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700")}>
+                  {postNotice.ok ? "✅ " : "⚠️ "}{postNotice.text}
+                </div>
+              )}
 
               {/* Preview */}
               {postContent && (
