@@ -12,6 +12,7 @@ interface Message {
 
 const QUICK_PROMPTS = [
   "Who should I call today?",
+  "Reporte de llamadas de hoy",
   "Show me cold leads",
   "What's overdue?",
   "Upcoming appointments",
@@ -19,6 +20,7 @@ const QUICK_PROMPTS = [
   "Hot leads this week",
   "Any transactions closing soon?",
   "Draft a follow-up for my hottest lead",
+  "Which campaigns bring leads that answer and buy?",
 ]
 
 function MessageBubble({ msg }: { msg: Message }) {

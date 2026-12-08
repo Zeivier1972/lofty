@@ -5,6 +5,7 @@ import { buildContactSummary } from "@/lib/contact-summary"
 import { ingestLead } from "@/lib/lead-ingest"
 import { buildDisplayAddress, fetchPrimaryPhotos, searchIdxListings } from "@/lib/bridge"
 import { SOFLA_CITIES } from "@/lib/sofla-cities"
+import { buildCallReport, compactCallReport } from "@/lib/call-report"
 
 // Muse (Meta) custom connector: an MCP server at /api/mcp so Catherine can ask
 // Muse about her CRM ("¿a quién llamo hoy?"). Access is one secret key she
@@ -396,6 +397,25 @@ export const TOOLS: Tool[] = [
             : landing,
         })),
       }
+    },
+  },
+  {
+    name: "reporte_llamadas",
+    description:
+      "Reporte de llamadas de un periodo (hoy, ayer, 7d, 30d, 90d): cuántas se hicieron, quién contestó y quién no, quién está interesado " +
+      "(cita, devolver llamada) o no, minutos, resultados por fuente y campaña, mejores horas, velocidad de respuesta a leads nuevos, " +
+      "embudo hasta cierre y listas de seguimiento (devolver llamada, contestó sin próximo paso, nunca contestó, leads nuevos sin llamar). Call report.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        periodo: { type: "string", enum: ["today", "yesterday", "7d", "30d", "90d"], description: "Por defecto today (hoy)" },
+        detalle: { type: "number", description: "Cuántas llamadas individuales incluir (por defecto 20, máximo 60)" },
+      },
+      additionalProperties: false,
+    },
+    run: async (a) => {
+      const r = await buildCallReport({ period: a.periodo || "today" })
+      return compactCallReport(r, Math.min(Math.max(Number(a.detalle) || 20, 0), 60))
     },
   },
 ]

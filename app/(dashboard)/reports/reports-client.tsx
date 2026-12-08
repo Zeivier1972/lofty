@@ -100,7 +100,10 @@ export default function ReportsClient({
           <h1 className="text-2xl font-bold text-gray-900">Reports & Analytics</h1>
           <p className="text-gray-500 text-sm mt-0.5">Track your performance over the last 6 months</p>
         </div>
-        <HelpPanel section="reports" />
+        <div className="flex items-center gap-2">
+          <a href="/reports/llamadas" className="rounded-lg bg-lofty-600 px-3 py-2 text-sm font-semibold text-white hover:bg-lofty-700">📞 Reporte de llamadas</a>
+          <HelpPanel section="reports" />
+        </div>
       </div>
 
       {/* KPI cards */}

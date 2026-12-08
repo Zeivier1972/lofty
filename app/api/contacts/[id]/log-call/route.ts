@@ -29,6 +29,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         type: "CALL",
         title: `Llamada (${callerName})`,
         description: note || `Llamada manual — ${outcome}`,
+        metadata: JSON.stringify({ outcome }),
         contactId,
         userId: (session.user?.id as string) || null,
       },
