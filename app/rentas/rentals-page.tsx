@@ -156,7 +156,7 @@ export async function RentalsPage({ city }: { city?: SoflaCity }) {
         </div>
         <p className="mt-6 text-sm text-slate-600">
           ¿Quieres comprar en vez de rentar? <a href={city ? `/comprar/${city.slug}` : "/homes"} className="text-teal-800 underline">
-            Ver casas en venta{city ? ` en ${city.name}` : ""}</a> o calcula <a href="/primera-casa" className="text-teal-800 underline">cuánta casa puedes comprar</a>.
+            Ver casas en venta{city ? ` en ${city.name}` : ""}</a> o compara <a href="/renta-o-compra" className="text-teal-800 underline">tu renta con el pago de una casa propia</a>.
         </p>
       </section>
 
