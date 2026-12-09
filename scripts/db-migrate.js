@@ -322,6 +322,13 @@ const STMTS = [
     "updatedAt"  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "ListingPriceSnapshot_pkey" PRIMARY KEY ("listingKey")
   )`,
+  // Investor deal of the week (one stored pick per week)
+  `CREATE TABLE IF NOT EXISTS "InvestorDeal" (
+    "weekKey"   TEXT NOT NULL,
+    "data"      TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "InvestorDeal_pkey" PRIMARY KEY ("weekKey")
+  )`,
 ]
 
 // ─── Email templates ─────────────────────────────────────────────────────────

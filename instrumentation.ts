@@ -102,6 +102,19 @@ export async function register() {
       .catch(e => console.error("[cron] price-drops error:", e))
   })
 
+  // Mondays 14:13 UTC (9:13am EST / 10:13am EDT): investor deal of the week —
+  // picks this week's deals from the MLS and emails the subscribers.
+  schedule("13 14 * * 1", () => {
+    fetch(`${base}/api/cron/investor-deal`, { headers })
+      .catch(e => console.error("[cron] investor-deal error:", e))
+  })
+  // Shortly after each start: make sure this week's pick exists so the page is
+  // never empty (build only, no email; a no-op once it exists).
+  setTimeout(() => {
+    fetch(`${base}/api/cron/investor-deal?build=1`, { headers })
+      .catch(e => console.error("[cron] investor-deal build error:", e))
+  }, 3 * 60 * 1000)
+
   // Every 5 min: publish posts scheduled by hand in Redes sociales.
   schedule("*/5 * * * *", () => {
     fetch(`${base}/api/cron/social-scheduled`, { headers })

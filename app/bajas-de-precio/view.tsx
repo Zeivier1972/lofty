@@ -186,7 +186,8 @@ export default async function PriceDropsView({ city }: { city?: SoflaCity }) {
       <section className="mx-auto mt-16 max-w-3xl px-4 pb-20 text-center">
         <p className="text-slate-600">
           ¿Primera casa? Mira <a href="/renta-o-compra" className="text-rose-800 underline">si te conviene rentar o comprar</a> y{" "}
-          <a href="/ayuda-pago-inicial" className="text-rose-800 underline">qué ayuda para el pago inicial podría aplicarte</a>.
+          <a href="/ayuda-pago-inicial" className="text-rose-800 underline">qué ayuda para el pago inicial podría aplicarte</a>.{" "}
+          ¿Inversionista? Mira la <a href="/inversion/oferta-de-la-semana" className="text-rose-800 underline">oferta de inversión de la semana</a>.
         </p>
         <p className="mt-8 text-xs leading-relaxed text-slate-500">
           Catherine Gomez Realtors Group · Florida. Información del MLS considerada confiable pero no garantizada; precios y
