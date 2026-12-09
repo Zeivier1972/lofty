@@ -4,12 +4,12 @@ export const maxDuration = 300
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
-import { weekKeyFor, getWeekState, buildWeeklyDeal, swapPick, dropPick, type Strategy } from "@/lib/investor-deal"
+import { weekKeyFor, getWeekState, buildWeeklyDeal, swapPick, dropPick, restorePick, type Strategy } from "@/lib/investor-deal"
 import { sendPreview, sendApprovedWeek } from "@/lib/investor-deal-send"
 
 // Catherine's review of the investor email (CRM page /oferta-semanal).
 // GET  → this week's picks + status.
-// POST { action: "note", note } | { action: "swap", slot, key } | { action: "drop", slot }
+// POST { action: "note", note } | { action: "swap", slot, key } | { action: "drop", slot } | { action: "restore", slot, key }
 //      | { action: "preview" } (email me the preview again) | { action: "rebuild" }
 //      | { action: "approve", note? } → approves and sends to subscribers.
 
@@ -58,6 +58,9 @@ export async function POST(req: Request) {
       break
     case "drop":
       await dropPick(weekKey, slot)
+      break
+    case "restore":
+      await restorePick(weekKey, slot, String(body.key || ""))
       break
     case "preview": {
       const s = await getWeekState(weekKey)

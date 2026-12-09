@@ -10,7 +10,9 @@ type Deal = {
 }
 type State = {
   weekKey: string; status: string; note: string | null; approvedAt: string | null; sentAt: string | null
-  cashflow: Deal[]; balanced: Deal[]; project: { name: string; place: string; highlight: string; summary: string; img: string; href: string } | null
+  cashflow: Deal[]; balanced: Deal[]
+  rank?: { cashflow?: string[]; balanced?: string[] }; removed?: { cashflow?: Deal[]; balanced?: Deal[] }
+  project: { name: string; place: string; highlight: string; summary: string; img: string; href: string } | null
 }
 type Payload = { weekKey: string; state: State | null; subscribers: number; previewEmail: string | null; log?: string[]; emailed?: number; skipped?: number; error?: string }
 
@@ -49,11 +51,29 @@ export default function ReviewClient() {
   const slot = (key: "cashflow" | "balanced", title: string, sub: string) => {
     const list = s?.[key] || []
     const [pick, ...alts] = list
+    const removed = s?.removed?.[key] || []
+    const order = s?.rank?.[key] || []
+    const pos = (k: string) => { const i = order.indexOf(k); return i < 0 ? 999 : i }
+    const all = [...list, ...removed].sort((a, b) => pos(a.key) - pos(b.key))
     return (
       <section className="bg-white rounded-xl border border-gray-200 p-4">
         <h2 className="font-bold text-gray-900">{title}</h2>
         <p className="text-sm text-gray-500 mb-3">{sub}</p>
-        {!pick ? <p className="text-sm text-gray-500">No hay casa para esta estrategia esta semana; esa sección no saldrá en el correo.</p> : (
+        {!pick ? (
+          <div className="text-sm text-gray-500">
+            <p>No hay casa para esta estrategia; esa sección no saldrá en el correo.</p>
+            {pending && removed.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {removed.map(d => (
+                  <li key={d.key} className="flex items-center gap-2">
+                    <span className="flex-1 truncate">{d.city} · {usd(d.price)} · cap {d.capRate}%</span>
+                    <button onClick={() => act("restore", { slot: key, key: d.key }, "Casa recuperada y elegida.")} disabled={!!busy} className="text-xs font-semibold text-emerald-700 hover:underline">Volver a usar</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
           <>
             <div className="flex flex-col sm:flex-row gap-3">
               {pick.photo && <img src={pick.photo} alt={`${pick.subType || "Casa"} en ${pick.address}`} className="w-full sm:w-48 h-32 object-cover rounded-lg" />}
@@ -68,22 +88,36 @@ export default function ReviewClient() {
             {pending && (
               <button onClick={() => act("drop", { slot: key }, "Casa quitada.")} disabled={!!busy}
                 className="mt-3 inline-flex items-center gap-1 text-sm text-red-600 hover:underline disabled:opacity-50">
-                <Trash2 className="w-4 h-4" /> Quitar esta casa{alts.length ? " (sube la siguiente)" : ""}
+                <Trash2 className="w-4 h-4" /> Quitar esta casa{alts.length ? " (pasa a la siguiente; la puedes recuperar)" : " (la puedes recuperar)"}
               </button>
             )}
-            {pending && alts.length > 0 && (
+            {pending && (alts.length > 0 || removed.length > 0) && (
               <div className="mt-3 border-t pt-3">
-                <p className="text-xs font-semibold text-gray-500 mb-2">Otras opciones — toca para usarla en su lugar</p>
+                <p className="text-xs font-semibold text-gray-500 mb-2">Todas las opciones, en el orden que las sugerí. Puedes cambiar y volver a cualquiera.</p>
                 <ul className="space-y-1">
-                  {alts.map(d => (
-                    <li key={d.key}>
-                      <button onClick={() => act("swap", { slot: key, key: d.key }, "Casa cambiada.")} disabled={!!busy}
-                        className="w-full text-left text-sm px-2 py-1.5 rounded hover:bg-emerald-50 flex items-center gap-2 disabled:opacity-50">
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        <span className="truncate">{d.city} · {usd(d.price)} · {d.beds} hab · cap {d.capRate}% · flujo <span className={flowCls(d.cashFlow)}>{usd(d.cashFlow)}</span></span>
-                      </button>
-                    </li>
-                  ))}
+                  {all.map((d, i) => {
+                    const isPick = d.key === pick.key
+                    const isRemoved = removed.some(r => r.key === d.key)
+                    return (
+                      <li key={d.key} className={`flex items-center gap-2 text-sm px-2 py-1.5 rounded ${isPick ? "bg-emerald-50 ring-1 ring-emerald-200" : ""}`}>
+                        <span className="w-6 shrink-0 text-xs text-gray-400">#{i + 1}</span>
+                        <span className={`flex-1 min-w-0 truncate ${isRemoved ? "text-gray-400 line-through" : ""}`}>
+                          {d.city} · {usd(d.price)} · {d.beds} hab · cap {d.capRate}% · flujo <span className={isRemoved ? "" : flowCls(d.cashFlow)}>{usd(d.cashFlow)}</span>
+                        </span>
+                        {isPick ? (
+                          <span className="shrink-0 text-xs font-semibold text-emerald-700">✓ En el correo</span>
+                        ) : isRemoved ? (
+                          <button onClick={() => act("restore", { slot: key, key: d.key }, "Casa recuperada y elegida.")} disabled={!!busy}
+                            className="shrink-0 text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50">Volver a usar</button>
+                        ) : (
+                          <button onClick={() => act("swap", { slot: key, key: d.key }, "Casa cambiada.")} disabled={!!busy}
+                            className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50">
+                            <ArrowUp className="w-3 h-3" /> Usar esta
+                          </button>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             )}

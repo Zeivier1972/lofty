@@ -115,6 +115,11 @@ export type WeeklyDeal = {
   project: ProjectPick | null
   /** Legacy/flat list for the page: every candidate, best cap rate first. */
   deals: DealRow[]
+  /** The system's original ranking per slot (listing keys), so the options
+   *  always show in the same order and Catherine can go back to any of them. */
+  rank?: Partial<Record<Strategy, string[]>>
+  /** Homes Catherine took out; she can put any of them back. */
+  removed?: Partial<Record<Strategy, DealRow[]>>
 }
 
 export type WeeklyState = WeeklyDeal & { status: string; note: string | null; approvedAt: string | null; sentAt: string | null }
@@ -367,7 +372,7 @@ export async function buildWeeklyDeal(opts: { force?: boolean; log?: string[] } 
   // MLS down or nothing qualified: keep what's stored.
   if (!cashflow.length && !balanced.length) return { state: existing, created: false }
   const deals = [...cashflow, ...balanced].sort((a, b) => b.capRate - a.capRate)
-  const data: WeeklyDeal = { weekKey, generatedAt: new Date().toISOString(), assumptions: DEAL_ASSUMPTIONS, cashflow, balanced, project: projectForWeek(weekKey), deals }
+  const data: WeeklyDeal = { weekKey, generatedAt: new Date().toISOString(), assumptions: DEAL_ASSUMPTIONS, cashflow, balanced, project: projectForWeek(weekKey), deals, rank: { cashflow: cashflow.map(d => d.key), balanced: balanced.map(d => d.key) }, removed: {} }
   await prisma.investorDeal.upsert({
     where: { weekKey },
     create: { weekKey, data: JSON.stringify(data), status: "PENDING" },
@@ -376,29 +381,64 @@ export async function buildWeeklyDeal(opts: { force?: boolean; log?: string[] } 
   return { state: await getWeekState(weekKey), created: true }
 }
 
-/** Move a candidate to the front of its list (Catherine's swap). */
+/** The pick first, the rest of the options in the system's original order. */
+function ordered(list: DealRow[], chosenKey: string | null, rank: string[] | undefined): DealRow[] {
+  const pos = (k: string) => { const i = rank?.indexOf(k) ?? -1; return i < 0 ? 999 : i }
+  const rest = list.filter(d => d.key !== chosenKey).sort((a, b) => pos(a.key) - pos(b.key))
+  const chosen = list.find(d => d.key === chosenKey)
+  return chosen ? [chosen, ...rest] : rest
+}
+
+async function saveSlots(s: WeeklyState) {
+  s.deals = [...s.cashflow, ...s.balanced].sort((a, b) => b.capRate - a.capRate)
+  const { status, note, approvedAt, sentAt, ...data } = s
+  await prisma.investorDeal.update({ where: { weekKey: s.weekKey }, data: { data: JSON.stringify(data) } })
+}
+
+function withRank(s: WeeklyState) {
+  // Weeks built before the ranking was stored: today's order is the ranking.
+  s.rank = s.rank || {}
+  s.rank.cashflow = s.rank.cashflow || [...s.cashflow, ...(s.removed?.cashflow || [])].map(d => d.key)
+  s.rank.balanced = s.rank.balanced || [...s.balanced, ...(s.removed?.balanced || [])].map(d => d.key)
+  s.removed = s.removed || {}
+  return s
+}
+
+/** Use another option for a slot. The previous pick stays in the options. */
 export async function swapPick(weekKey: string, slot: Strategy, key: string): Promise<WeeklyState | null> {
   const s = await getWeekState(weekKey)
-  if (!s || s.status === "SENT") return s
-  const list = slot === "cashflow" ? s.cashflow : s.balanced
-  const i = list.findIndex(d => d.key === key)
-  if (i <= 0) return s
-  const [d] = list.splice(i, 1)
-  list.unshift(d)
-  const { status, note, approvedAt, sentAt, ...data } = s
-  await prisma.investorDeal.update({ where: { weekKey }, data: { data: JSON.stringify(data) } })
+  if (!s || s.status !== "PENDING") return s
+  withRank(s)
+  if (!s[slot].some(d => d.key === key)) return s
+  s[slot] = ordered(s[slot], key, s.rank![slot])
+  await saveSlots(s)
   return getWeekState(weekKey)
 }
 
-/** Remove a slot's current pick entirely (e.g. Catherine knows the building). */
+/** Take the current pick out (it goes to "removed", from where it can come back). */
 export async function dropPick(weekKey: string, slot: Strategy): Promise<WeeklyState | null> {
   const s = await getWeekState(weekKey)
-  if (!s || s.status === "SENT") return s
-  const list = slot === "cashflow" ? s.cashflow : s.balanced
-  list.shift()
-  s.deals = s.deals.filter(d => [...s.cashflow, ...s.balanced].some(x => x.key === d.key))
-  const { status, note, approvedAt, sentAt, ...data } = s
-  await prisma.investorDeal.update({ where: { weekKey }, data: { data: JSON.stringify(data) } })
+  if (!s || s.status !== "PENDING") return s
+  withRank(s)
+  const [gone, ...rest] = s[slot]
+  if (!gone) return s
+  s.removed![slot] = [...(s.removed![slot] || []), gone]
+  // Next pick = the best remaining option in the original order.
+  s[slot] = ordered(rest, null, s.rank![slot])
+  await saveSlots(s)
+  return getWeekState(weekKey)
+}
+
+/** Put a removed home back and make it the pick again. */
+export async function restorePick(weekKey: string, slot: Strategy, key: string): Promise<WeeklyState | null> {
+  const s = await getWeekState(weekKey)
+  if (!s || s.status !== "PENDING") return s
+  withRank(s)
+  const back = (s.removed![slot] || []).find(d => d.key === key)
+  if (!back) return s
+  s.removed![slot] = (s.removed![slot] || []).filter(d => d.key !== key)
+  s[slot] = ordered([...s[slot], back], key, s.rank![slot])
+  await saveSlots(s)
   return getWeekState(weekKey)
 }
 
