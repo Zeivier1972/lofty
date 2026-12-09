@@ -54,7 +54,7 @@ export default function DealSubscribeForm() {
           <div>
             <p className="font-semibold">Listo, {c.firstName}. Estás suscrito.</p>
             <p className="mt-1 text-sm text-slate-600">
-              Cada lunes te llega por correo la oferta de inversión de la semana
+              Cada semana te llegan por correo las oportunidades de inversión seleccionadas por Catherine
               {maxPrice ? ` de hasta $${maxPrice.toLocaleString("en-US")}` : ""}, con la renta estimada y los números.
             </p>
           </div>
@@ -67,7 +67,7 @@ export default function DealSubscribeForm() {
     <form onSubmit={submit} className="space-y-4 rounded-2xl bg-white p-5 shadow-lg ring-1 ring-black/5 sm:p-7">
       <div className="flex items-center gap-2">
         <Mail className="h-5 w-5 text-emerald-700" aria-hidden="true" />
-        <h2 className="text-lg font-bold text-slate-900 sm:text-xl">Recibe la oferta de inversión cada lunes</h2>
+        <h2 className="text-lg font-bold text-slate-900 sm:text-xl">Recibe las oportunidades de inversión cada semana</h2>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block"><span className="text-sm font-medium text-slate-700">Nombre *</span>

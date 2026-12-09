@@ -674,9 +674,15 @@ model SavedSearch {
 /// The investor deal of the week (one row per week, keyed by its Monday),
 /// so the page and the email show the same pick all week. data = JSON.
 model InvestorDeal {
-  weekKey   String   @id
-  data      String
-  createdAt DateTime @default(now())
+  weekKey    String    @id
+  data       String
+  /// PENDING (waiting for Catherine) | APPROVED | SENT
+  status     String    @default("PENDING")
+  /// Catherine's note for the week, shown at the top of the email and page.
+  note       String?
+  approvedAt DateTime?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 /// Last price seen for a listing by the price-drop job, so a drop is only

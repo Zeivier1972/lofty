@@ -329,6 +329,11 @@ const STMTS = [
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "InvestorDeal_pkey" PRIMARY KEY ("weekKey")
   )`,
+  // Catherine approves each week before it is sent
+  `ALTER TABLE "InvestorDeal" ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'PENDING'`,
+  `ALTER TABLE "InvestorDeal" ADD COLUMN IF NOT EXISTS "note" TEXT`,
+  `ALTER TABLE "InvestorDeal" ADD COLUMN IF NOT EXISTS "approvedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "InvestorDeal" ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMP(3)`,
 ]
 
 // ─── Email templates ─────────────────────────────────────────────────────────

@@ -103,13 +103,14 @@ export async function register() {
   })
 
   // Mondays 14:13 UTC (9:13am EST / 10:13am EDT): investor deal of the week —
-  // picks this week's deals from the MLS and emails the subscribers.
+  // picks this week's homes and emails Catherine a preview to approve.
+  // Subscribers get it only after she approves it in the CRM (/oferta-semanal).
   schedule("13 14 * * 1", () => {
     fetch(`${base}/api/cron/investor-deal`, { headers })
       .catch(e => console.error("[cron] investor-deal error:", e))
   })
-  // Shortly after each start: make sure this week's pick exists so the page is
-  // never empty (build only, no email; a no-op once it exists).
+  // Shortly after each start: build this week's picks if none exist yet (and
+  // preview them to Catherine); a no-op once they exist. Never emails subscribers.
   setTimeout(() => {
     fetch(`${base}/api/cron/investor-deal?build=1`, { headers })
       .catch(e => console.error("[cron] investor-deal build error:", e))
