@@ -14,7 +14,7 @@ type State = {
   rank?: { cashflow?: string[]; balanced?: string[] }; removed?: { cashflow?: Deal[]; balanced?: Deal[] }
   project: { name: string; place: string; highlight: string; summary: string; img: string; href: string } | null
 }
-type Payload = { weekKey: string; state: State | null; subscribers: number; previewEmail: string | null; log?: string[]; emailed?: number; skipped?: number; error?: string }
+type Payload = { weekKey: string; state: State | null; subscribers: number; crmInvestors: number; sending?: boolean; previewEmail: string | null; log?: string[]; emailed?: number; skipped?: number; error?: string }
 
 const usd = (n: number) => (n < 0 ? "−$" : "$") + Math.abs(Math.round(n)).toLocaleString("en-US")
 const flowCls = (n: number) => (n >= 0 ? "text-emerald-700" : "text-red-600")
@@ -22,6 +22,7 @@ const flowCls = (n: number) => (n >= 0 ? "text-emerald-700" : "text-red-600")
 export default function ReviewClient() {
   const [data, setData] = useState<Payload | null>(null)
   const [note, setNote] = useState("")
+  const [includeCrm, setIncludeCrm] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -31,6 +32,12 @@ export default function ReviewClient() {
     if (r) { setData(r); setNote(r.state?.note || "") }
   }
   useEffect(() => { load() }, [])
+  // While the emails go out in the background, refresh until it says SENT.
+  useEffect(() => {
+    if (data?.state?.status !== "APPROVED" && data?.state?.status !== "SENDING") return
+    const t = setTimeout(load, 5000)
+    return () => clearTimeout(t)
+  }, [data])
 
   const act = async (action: string, extra: Record<string, any> = {}, done?: string) => {
     setBusy(action + (extra.key || extra.slot || "")); setErr(null); setMsg(null)
@@ -40,7 +47,7 @@ export default function ReviewClient() {
     setBusy(null)
     if (!r || r.error) { setErr(r?.error || "No se pudo completar. Intenta de nuevo."); return }
     setData(r); setNote(r.state?.note || note)
-    if (action === "approve") setMsg(`Aprobada y enviada a ${r.emailed ?? 0} suscriptor${r.emailed === 1 ? "" : "es"}.`)
+    if (action === "approve") setMsg("Aprobada. Se está enviando ahora; en unos minutos verás aquí cuántos la recibieron y te llega un aviso en la campana.")
     else if (done) setMsg(done)
   }
 
@@ -133,7 +140,7 @@ export default function ReviewClient() {
         <TrendingUp className="w-7 h-7 text-emerald-700 mt-1" />
         <div>
           <h1 className="text-xl font-bold text-gray-900">Oferta de inversión de la semana</h1>
-          <p className="text-sm text-gray-500">Semana del {data.weekKey}. Revisa las casas, escribe tu nota y aprueba. Nadie la recibe hasta que la apruebes. {data.subscribers} suscriptor{data.subscribers === 1 ? "" : "es"}.</p>
+          <p className="text-sm text-gray-500">Semana del {data.weekKey}. Revisa las casas, escribe tu nota y aprueba. Nadie la recibe hasta que la apruebes.</p>
         </div>
       </div>
 
@@ -150,7 +157,7 @@ export default function ReviewClient() {
       ) : (
         <>
           <div className={`p-3 rounded-lg text-sm ${pending ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`}>
-            {pending ? "⏳ Esperando tu aprobación." : s.status === "SENT" ? `✅ Enviada el ${new Date(s.sentAt!).toLocaleString("es-US")}.` : "Enviando…"}
+            {pending ? "⏳ Esperando tu aprobación." : s.status === "SENT" ? `✅ Enviada el ${new Date(s.sentAt!).toLocaleString("es-US")}. Mira quién la recibió en el aviso de la campana.` : "📤 Enviando los correos…"}
           </div>
 
           <section className="bg-white rounded-xl border border-gray-200 p-4">
@@ -182,14 +189,26 @@ export default function ReviewClient() {
           </div>
 
           {pending && (
+            <section className="bg-white rounded-xl border border-gray-200 p-4 text-sm">
+              <h2 className="font-bold text-gray-900">¿A quién se envía?</h2>
+              <p className="mt-1 text-gray-700">✓ {data.subscribers} suscriptor{data.subscribers === 1 ? "" : "es"} de la página (siempre).</p>
+              <label className="mt-2 flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" checked={includeCrm} onChange={e => setIncludeCrm(e.target.checked)} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                <span>También a mis <b>{data.crmInvestors} inversionistas del CRM</b> <span className="text-gray-500">(contactos con etiqueta de inversionista o inversión, o con propósito de inversión, que tienen email y no se han dado de baja)</span></span>
+              </label>
+              <p className="mt-2 text-xs text-gray-500">Cada uno recibe las casas dentro de su presupuesto. Todos los correos llevan el enlace para darse de baja. Nunca se llama ni se envían textos.</p>
+            </section>
+          )}
+
+          {pending && (
             <div className="flex flex-col sm:flex-row gap-2 sticky bottom-2">
               <button onClick={() => act("preview", {}, data.previewEmail ? `Vista previa enviada a ${data.previewEmail}.` : "No hay correo de realtor en la configuración de IA.")} disabled={!!busy}
                 className="flex-1 inline-flex justify-center items-center gap-2 px-4 py-3 rounded-lg border bg-white font-semibold disabled:opacity-50">
                 {busy === "preview" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />} Enviarme la vista previa
               </button>
-              <button onClick={() => { if (confirm(`¿Aprobar y enviar a ${data.subscribers} suscriptores?`)) act("approve", { note }) }} disabled={!!busy || (!s.cashflow.length && !s.balanced.length && !s.project)}
+              <button onClick={() => { const n = data.subscribers + (includeCrm ? data.crmInvestors : 0); if (confirm(`¿Aprobar y enviar a ${n} personas?`)) act("approve", { note, includeCrm }) }} disabled={!!busy || (!s.cashflow.length && !s.balanced.length && !s.project)}
                 className="flex-1 inline-flex justify-center items-center gap-2 px-4 py-3 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
-                {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Aprobar y enviar
+                {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Aprobar y enviar ({data.subscribers + (includeCrm ? data.crmInvestors : 0)})
               </button>
             </div>
           )}
