@@ -3,6 +3,43 @@
 const { PrismaClient } = require("@prisma/client")
 
 const STMTS = [
+  // Copiloto de cierre (live call coaching in the dialer)
+  `CREATE TABLE IF NOT EXISTS "CopilotSession" (
+    "id" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "callSid" TEXT,
+    "transcriptionSid" TEXT,
+    "contactId" TEXT,
+    "dialerCallId" TEXT,
+    "userId" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "error" TEXT,
+    "summary" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "CopilotSession_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "CopilotSession_callSid_idx" ON "CopilotSession"("callSid")`,
+  `CREATE TABLE IF NOT EXISTS "CopilotLine" (
+    "id" TEXT NOT NULL,
+    "sessionId" TEXT NOT NULL,
+    "who" TEXT NOT NULL,
+    "text" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "CopilotLine_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "CopilotLine_sessionId_idx" ON "CopilotLine"("sessionId")`,
+  `CREATE TABLE IF NOT EXISTS "CopilotCard" (
+    "id" TEXT NOT NULL,
+    "sessionId" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "data" TEXT NOT NULL,
+    "liked" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "CopilotCard_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "CopilotCard_sessionId_idx" ON "CopilotCard"("sessionId")`,
+  `CREATE INDEX IF NOT EXISTS "CopilotCard_liked_idx" ON "CopilotCard"("liked")`,
   // Instagram DMs in the unified inbox (Mensajes)
   `CREATE TABLE IF NOT EXISTS "InstagramMessage" (
     "id"        TEXT NOT NULL,
