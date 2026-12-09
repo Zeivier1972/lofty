@@ -19,7 +19,7 @@ const PUBLIC_PREFIXES = [
   // Project landing pages — Sofía knows each one (lib/project-knowledge).
   "/domus", "/parkside", "/house-of-wellness", "/inversion", "/proyectos",
   // First-time buyer calculator funnel and the other free buyer tools.
-  "/primera-casa", "/renta-o-compra", "/ayuda-pago-inicial", "/bajas-de-precio",
+  "/primera-casa", "/renta-o-compra", "/ayuda-pago-inicial", "/bajas-de-precio", "/inversion/oferta-de-la-semana",
 ]
 /** Funnel pages where the chat must not pop open on its own. */
 const NO_AUTO_OPEN = ["/primera-casa", "/renta-o-compra", "/ayuda-pago-inicial", "/parkside/colombia"]
@@ -68,6 +68,7 @@ function pageContextFrom(path: string): string {
   if (path.startsWith("/primera-casa")) return "El visitante está en la calculadora para compradores de primera vez (¿cuánta casa puedo comprar?). Ayúdale con pago inicial, crédito, préstamos FHA y programas de asistencia (sin inventar montos ni tasas actuales) y ofrécele agendar con Catherine."
   if (path.startsWith("/renta-o-compra")) return "El visitante está en la calculadora ¿rentar o comprar? (compara su renta con el pago de una casa propia). Ayúdale a entender el resultado, el pago inicial y los programas de ayuda (sin inventar montos ni tasas actuales) y ofrécele ver casas a ese precio o agendar con Catherine."
   if (path.startsWith("/ayuda-pago-inicial")) return "El visitante está en el buscador de ayuda para el pago inicial. Explícale los tipos de ayuda (estado, condado, Hometown Heroes, VA, FHA con regalo, aportes del vendedor) sin inventar montos, límites ni fechas, y ofrécele revisar su caso con Catherine y un prestamista."
+  if (path.startsWith("/inversion/oferta-de-la-semana")) return "El visitante está viendo la oferta de inversión de la semana (renta estimada, cap rate y flujo de caja calculados con datos del MLS y supuestos). Explícale los números como estimaciones, sin prometer rentabilidad ni dar tasas actuales, y ofrécele revisar la propiedad con Catherine (comparables de renta, asociación, seguro, financiamiento, también para extranjeros)."
   if (path.startsWith("/bajas-de-precio")) return "El visitante está viendo casas que bajaron de precio. Ayúdale a encontrar oportunidades, explícale cómo negociar una casa rebajada y ofrécele activar alertas o ver una casa con Catherine."
   if (path.startsWith("/guias")) return "El visitante está leyendo una guía de inversión."
   if (path.startsWith("/proyectos")) return "El visitante está viendo la lista de proyectos de inversión de Catherine."

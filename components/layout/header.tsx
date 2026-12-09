@@ -53,6 +53,8 @@ const CATEGORY: Record<string, { label: string; Icon: React.ElementType; bg: str
   BOT_STARTED:         { label: "Bot",                Icon: Bot,            bg: "bg-gray-100",   text: "text-gray-600" },
   RENT_TO_BUY:         { label: "Renta → compra",     Icon: Home,           bg: "bg-emerald-100",text: "text-emerald-700" },
   PRICE_DROP:          { label: "Bajó de precio",     Icon: TrendingDown,   bg: "bg-rose-100",   text: "text-rose-700" },
+  INVESTOR_DEAL:       { label: "Oferta inversión",   Icon: TrendingUp,     bg: "bg-emerald-100", text: "text-emerald-700" },
+  INVESTOR_DEAL_REVIEW: { label: "Aprobar oferta",    Icon: TrendingUp,     bg: "bg-emerald-100", text: "text-emerald-700" },
   PAYMENT:             { label: "Pago",               Icon: DollarSign,     bg: "bg-emerald-100",text: "text-emerald-600" },
 }
 
@@ -65,6 +67,7 @@ function categoryRoute(type: string): string {
   if (type === "FOLLOW_UP") return "/tasks"
   if (type === "YOUTUBE_COMMENT" || type === "SOCIAL") return "/social"
   if (type === "DAILY_BRIEFING") return "/hoy"
+  if (type === "INVESTOR_DEAL_REVIEW") return "/oferta-semanal"
   return "leads"
 }
 // Leads a notification points at: its contact, or a list in metadata.contactIds

@@ -83,6 +83,7 @@ const navGroups: NavGroup[] = [
       { href: "/facebook-bot", icon: Facebook, label: "Bot de Facebook" },
       { href: "/homeowner-agent", icon: UserCheck, label: "Agente de propietarios" },
       { href: "/investment-advisor", icon: TrendingUp, label: "Asesor de inversión" },
+      { href: "/oferta-semanal", icon: TrendingUp, label: "Oferta de inversión semanal" },
       { href: "/partners", icon: Landmark, label: "Loan officers" },
       { href: "/referrals", icon: Handshake, label: "Referidos" },
       { href: "/website-builder", icon: Globe, label: "Editor del sitio web" },

@@ -64,6 +64,7 @@ const FREE_TOOLS = [
   { label: "¿Cuánta casa puedo comprar?",   href: "/primera-casa" },
   { label: "Ayuda para el pago inicial",    href: "/ayuda-pago-inicial" },
   { label: "Casas que bajaron de precio",   href: "/bajas-de-precio" },
+  { label: "Oferta de inversión semanal",   href: "/inversion/oferta-de-la-semana" },
 ]
 
 // ─── Animation variants ───────────────────────────────────────────────────────

@@ -663,11 +663,26 @@ model SavedSearch {
   minBeds         Int?
   minBaths        Float?
   propertySubType String?
-  /// "NEW" = new-listing alerts; "PRICE_DROP" = price-drop alerts
+  /// "NEW" = new-listing alerts; "PRICE_DROP" = price-drop alerts;
+  /// "INVESTOR_DEAL" = weekly investor deal email
   alertType       String   @default("NEW")
   isActive        Boolean  @default(true)
   lastNotifiedAt  DateTime @default(now())
   createdAt       DateTime @default(now())
+}
+
+/// The investor deal of the week (one row per week, keyed by its Monday),
+/// so the page and the email show the same pick all week. data = JSON.
+model InvestorDeal {
+  weekKey    String    @id
+  data       String
+  /// PENDING (waiting for Catherine) | APPROVED | SENT
+  status     String    @default("PENDING")
+  /// Catherine's note for the week, shown at the top of the email and page.
+  note       String?
+  approvedAt DateTime?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 /// Last price seen for a listing by the price-drop job, so a drop is only
