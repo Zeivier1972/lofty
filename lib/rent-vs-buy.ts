@@ -18,7 +18,11 @@ export const RVB = {
   insuranceMinYear: 2400,
   mipPct: 0.0055,          // FHA annual mortgage insurance
   closingPct: 0.03,        // buyer closing costs, rough
+  sellPct: 0.06,           // cost of selling (commission + closing), public calculator only
 }
+
+/** Optional overrides for the public calculator (/renta-o-compra). */
+export interface CostOpts { ratePct?: number; downPct?: number }
 
 /** Monthly principal + interest. */
 export function monthlyPI(loan: number, ratePct = RVB.ratePct, years = RVB.years): number {
@@ -40,35 +44,96 @@ export interface OwnCost {
 }
 
 /** Full monthly cost of owning a home at `price` (HOA added when known). */
-export function ownCost(price: number, hoaMonthly = 0): OwnCost {
-  const down = price * RVB.downPct
+export function ownCost(price: number, hoaMonthly = 0, o: CostOpts = {}): OwnCost {
+  const downPct = o.downPct ?? RVB.downPct
+  const down = price * downPct
   const loan = price - down
-  const principalInterest = monthlyPI(loan)
+  const principalInterest = monthlyPI(loan, o.ratePct ?? RVB.ratePct)
   const tax = (price * RVB.taxPct) / 12
   const insurance = Math.max(RVB.insuranceMinYear, price * RVB.insurancePct) / 12
-  const mip = (loan * RVB.mipPct) / 12
+  // FHA mortgage insurance below 10% down; conventional PMI at 10–19% is
+  // similar enough for an estimate; none at 20%+.
+  const mip = downPct >= 0.2 ? 0 : (loan * RVB.mipPct) / 12
   const total = principalInterest + tax + insurance + mip + hoaMonthly
   return { price, down, loan, principalInterest, tax, insurance, mip, hoa: hoaMonthly, total }
 }
 
 /** The price whose monthly cost (no HOA) ≈ the rent. Rounded down to $5k. */
-export function priceForRent(rent: number, hoaMonthly = 0): number {
+export function priceForRent(rent: number, hoaMonthly = 0, o: CostOpts = {}): number {
   let lo = 50_000, hi = 3_000_000
   for (let i = 0; i < 50; i++) {
     const mid = (lo + hi) / 2
-    if (ownCost(mid, hoaMonthly).total > rent) hi = mid
+    if (ownCost(mid, hoaMonthly, o).total > rent) hi = mid
     else lo = mid
   }
   return Math.floor(lo / 5000) * 5000
 }
 
 /** Loan principal paid off after `months` of payments — money that stays yours. */
-export function principalPaid(loan: number, months: number): number {
-  const r = RVB.ratePct / 100 / 12
-  const pay = monthlyPI(loan)
+export function principalPaid(loan: number, months: number, ratePct = RVB.ratePct): number {
+  const r = ratePct / 100 / 12
+  const pay = monthlyPI(loan, ratePct)
   let bal = loan
   for (let m = 0; m < months; m++) bal -= pay - bal * r
   return loan - Math.max(0, bal)
+}
+
+export interface CompareInput {
+  rent: number
+  price: number
+  years: number
+  hoa?: number
+  ratePct?: number
+  downPct?: number
+  rentGrowthPct?: number   // yearly rent increase
+  appreciationPct?: number // yearly home value change
+}
+
+export interface CompareResult {
+  own: OwnCost
+  closing: number
+  cashToClose: number
+  rentPaid: number           // all rent over the period
+  ownPaid: number            // down + closing + every monthly payment
+  principal: number          // loan paid down
+  homeValue: number          // estimated value at the end
+  equity: number             // homeValue − remaining loan
+  netOwn: number             // ownPaid − (equity − selling costs): what owning really cost
+  advantage: number          // rentPaid − netOwn (> 0 → buying comes out ahead)
+  breakEvenYear: number | null
+  series: { year: number; rentPaid: number; netOwn: number }[]
+}
+
+/**
+ * Renting vs. owning the same home over `years`. Owning's real cost is
+ * everything paid minus what you would keep if you sold (value − selling
+ * costs − loan). Taxes and insurance are held flat — it is an estimate.
+ */
+export function compareRentBuy(i: CompareInput): CompareResult {
+  const o = { ratePct: i.ratePct ?? RVB.ratePct, downPct: i.downPct ?? RVB.downPct }
+  const own = ownCost(i.price, i.hoa || 0, o)
+  const closing = i.price * RVB.closingPct
+  const cashToClose = own.down + closing
+  const g = (i.rentGrowthPct ?? 4) / 100
+  const a = (i.appreciationPct ?? 3) / 100
+  const series: CompareResult["series"] = []
+  let rentPaid = 0, breakEvenYear: number | null = null
+  for (let y = 1; y <= i.years; y++) {
+    rentPaid += i.rent * Math.pow(1 + g, y - 1) * 12
+    const paid = cashToClose + own.total * 12 * y
+    const value = i.price * Math.pow(1 + a, y)
+    const eq = value - (own.loan - principalPaid(own.loan, y * 12, o.ratePct))
+    const net = paid - (eq - value * RVB.sellPct)
+    series.push({ year: y, rentPaid, netOwn: net })
+    if (breakEvenYear == null && net < rentPaid) breakEvenYear = y
+  }
+  const months = i.years * 12
+  const principal = principalPaid(own.loan, months, o.ratePct)
+  const homeValue = i.price * Math.pow(1 + a, i.years)
+  const equity = homeValue - (own.loan - principal)
+  const ownPaid = cashToClose + own.total * months
+  const netOwn = ownPaid - (equity - homeValue * RVB.sellPct)
+  return { own, closing, cashToClose, rentPaid, ownPaid, principal, homeValue, equity, netOwn, advantage: rentPaid - netOwn, breakEvenYear, series }
 }
 
 // Rental form budget buckets → a representative monthly rent.

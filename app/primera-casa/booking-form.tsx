@@ -29,7 +29,19 @@ export type BookingPrefill = {
   summary: string
 }
 
-export default function BookingForm({ prefill, sourceDetail }: { prefill: BookingPrefill; sourceDetail: string }) {
+export default function BookingForm({
+  prefill,
+  sourceDetail,
+  topic = "Primera casa — plan de compra",
+  source = "PRIMERA_CASA",
+}: {
+  prefill: BookingPrefill
+  sourceDetail: string
+  /** Shown to Catherine on the appointment. */
+  topic?: string
+  /** Must be in /api/appointments/book's CAMPAIGN_TAGS to tag the lead. */
+  source?: string
+}) {
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState<Date | null>(null)
   const [selectedTime, setSelectedTime] = useState<string | null>(null)
@@ -91,11 +103,11 @@ export default function BookingForm({ prefill, sourceDetail }: { prefill: Bookin
           lastName: prefill.lastName || "-",
           email: prefill.email,
           phone: prefill.phone,
-          topic: "Primera casa — plan de compra",
+          topic,
           message: prefill.summary,
           type: "BUYER_CONSULTATION",
           meetingType,
-          source: "PRIMERA_CASA",
+          source,
           sourceDetail,
         }),
       })

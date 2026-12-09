@@ -180,6 +180,9 @@ export async function GET(req: Request) {
     OR: [
       { source: { in: ["RENTAL", "MARKETPLACE"] } },
       { tags: { some: { tag: { name: "Rentas" } } } },
+      // People who used the /renta-o-compra calculator: 3 days later they get
+      // the same comparison with real homes for sale near their price.
+      { tags: { some: { tag: { name: "Renta vs Compra" } } } },
     ],
   }
 
