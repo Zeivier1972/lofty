@@ -116,6 +116,17 @@ export async function register() {
       .catch(e => console.error("[cron] investor-deal build error:", e))
   }, 3 * 60 * 1000)
 
+  // Daily 11:17 UTC: renew the Instagram token (60-day tokens expire silently;
+  // ours did on Dec 8 2026 and DMs stopped). Also once shortly after each start.
+  schedule("17 11 * * *", () => {
+    fetch(`${base}/api/cron/instagram-token`, { headers })
+      .catch(e => console.error("[cron] instagram-token error:", e))
+  })
+  setTimeout(() => {
+    fetch(`${base}/api/cron/instagram-token`, { headers })
+      .catch(e => console.error("[cron] instagram-token error:", e))
+  }, 5 * 60 * 1000)
+
   // Every 5 min: publish posts scheduled by hand in Redes sociales.
   schedule("*/5 * * * *", () => {
     fetch(`${base}/api/cron/social-scheduled`, { headers })

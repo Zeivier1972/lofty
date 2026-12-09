@@ -1,3 +1,4 @@
+import { getInstagramToken } from "@/lib/instagram-token"
 import { prisma } from "@/lib/prisma"
 
 /**
@@ -25,7 +26,7 @@ async function readCache(): Promise<Cache | null> {
 }
 
 async function fetchFromInstagram(): Promise<string[] | null> {
-  const token = process.env.INSTAGRAM_ACCESS_TOKEN
+  const token = await getInstagramToken()
   if (!token) return null
   try {
     const res = await fetch(`${IG_API}/me/media?fields=id,caption,timestamp&limit=40`, {
