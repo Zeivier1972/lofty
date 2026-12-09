@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 
 export async function GET(req: Request) {
+  const session = await auth()
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const { searchParams } = new URL(req.url)
   const platform = searchParams.get("platform")
   const status = searchParams.get("status")
@@ -35,6 +37,8 @@ export async function POST(req: Request) {
       mediaUrl,
       postType: postType || "POST",
       status: scheduledAt ? "SCHEDULED" : "DRAFT",
+      // The page sends an ISO time from the browser (Miami time), so it
+      // publishes at the hour Catherine picked — not 5 hours off.
       scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
       accountId,
       aiGenerated: aiGenerated || false,

@@ -1588,7 +1588,7 @@ async function publishToGoogleBusiness(account: AccountLike, post: PostLike): Pr
   })
 }
 
-export async function publishPost(post: PostLike, account: AccountLike): Promise<void> {
+export async function publishPost(post: PostLike, account: AccountLike, opts: { engagementComment?: boolean } = {}): Promise<void> {
   let externalId: string | undefined
 
   try {
@@ -1615,7 +1615,7 @@ export async function publishPost(post: PostLike, account: AccountLike): Promise
     })
 
     // Auto-comment for engagement (fire-and-forget, non-fatal)
-    if (externalId && account.accessToken && (post.platform === "FACEBOOK" || post.platform === "INSTAGRAM")) {
+    if (opts.engagementComment !== false && externalId && account.accessToken && (post.platform === "FACEBOOK" || post.platform === "INSTAGRAM")) {
       const comment = await generateEngagementComment(post.platform, post.content)
       if (post.platform === "FACEBOOK") {
         postFacebookComment(externalId, account.accessToken, comment)
