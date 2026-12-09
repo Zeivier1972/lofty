@@ -39,10 +39,19 @@ const NAV_LINKS = [
   { label: "HOME",             href: "/site" },
   { label: "BUY",              href: "/homes" },
   { label: "SELL",             href: "/valuacion" },
+  { label: "PRICE DROPS",      href: "/bajas-de-precio" },
   { label: "PRE-CONSTRUCTION", href: "/new-construction" },
   { label: "PROJECTS",         href: "/proyectos" },
   { label: "ABOUT",            href: "/site#about" },
   { label: "MARKET SNAPSHOT",  href: "/site#market" },
+]
+
+// Free buyer tools (each one is a lead magnet and a search landing page).
+const FREE_TOOLS = [
+  { label: "¿Rentar o comprar?",           href: "/renta-o-compra" },
+  { label: "¿Cuánta casa puedo comprar?",   href: "/primera-casa" },
+  { label: "Ayuda para el pago inicial",    href: "/ayuda-pago-inicial" },
+  { label: "Casas que bajaron de precio",   href: "/bajas-de-precio" },
 ]
 
 // ─── Animation variants ───────────────────────────────────────────────────────
@@ -998,7 +1007,7 @@ export default function HomeClient({ config, websiteConfig, featuredProperties }
       {/* ── FOOTER ── */}
       <footer className="bg-[#080f1a] py-14 border-t border-white/5">
         <div className="max-w-screen-xl mx-auto px-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-10 mb-12">
             <div className="md:col-span-2">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[#1a3a5c] flex items-center justify-center">
@@ -1031,6 +1040,16 @@ export default function HomeClient({ config, websiteConfig, featuredProperties }
               <ul className="space-y-2.5">
                 {NAV_LINKS.map(l => (
                   <li key={l.label}>
+                    <Link href={l.href} className="text-gray-500 hover:text-[#c9a84c] transition-colors text-sm font-medium">{l.label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-white font-black text-sm uppercase tracking-widest mb-5">Herramientas gratis</h3>
+              <ul className="space-y-2.5">
+                {FREE_TOOLS.map(l => (
+                  <li key={l.href}>
                     <Link href={l.href} className="text-gray-500 hover:text-[#c9a84c] transition-colors text-sm font-medium">{l.label}</Link>
                   </li>
                 ))}

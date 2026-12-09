@@ -41,7 +41,7 @@ export async function GET(req: Request) {
   if (!authOk(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://catherinegomezrealtor.com"
-  const searches = await prisma.savedSearch.findMany({ where: { isActive: true }, include: { contact: true } })
+  const searches = await prisma.savedSearch.findMany({ where: { isActive: true, alertType: "NEW" }, include: { contact: true } })
 
   let emailsSent = 0
   const log: string[] = []

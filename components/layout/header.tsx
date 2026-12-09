@@ -6,7 +6,7 @@ import { signOut } from "next-auth/react"
 import {
   Bell, Search, LogOut, Settings, User, ChevronDown, CheckCheck,
   X, Menu, UserPlus, MessageCircle, Home, Eye, Clock, Calendar,
-  TrendingUp, Flag, AtSign, AlertCircle, Flame, RotateCcw, Globe, Youtube, Share2, Sun, Mail, Search as SearchIcon, DollarSign, Bot, ChevronRight,
+  TrendingUp, TrendingDown, Flag, AtSign, AlertCircle, Flame, RotateCcw, Globe, Youtube, Share2, Sun, Mail, Search as SearchIcon, DollarSign, Bot, ChevronRight,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -52,6 +52,7 @@ const CATEGORY: Record<string, { label: string; Icon: React.ElementType; bg: str
   DAILY_BRIEFING:      { label: "Resumen del día",    Icon: Sun,            bg: "bg-yellow-100", text: "text-yellow-700" },
   BOT_STARTED:         { label: "Bot",                Icon: Bot,            bg: "bg-gray-100",   text: "text-gray-600" },
   RENT_TO_BUY:         { label: "Renta → compra",     Icon: Home,           bg: "bg-emerald-100",text: "text-emerald-700" },
+  PRICE_DROP:          { label: "Bajó de precio",     Icon: TrendingDown,   bg: "bg-rose-100",   text: "text-rose-700" },
   PAYMENT:             { label: "Pago",               Icon: DollarSign,     bg: "bg-emerald-100",text: "text-emerald-600" },
 }
 

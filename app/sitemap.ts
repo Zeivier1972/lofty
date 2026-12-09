@@ -33,6 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/primera-casa`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
     { url: `${base}/renta-o-compra`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
     { url: `${base}/ayuda-pago-inicial`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${base}/bajas-de-precio`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
     { url: `${base}/rentas`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/proyectos`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/book`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
@@ -43,6 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const cityPages: MetadataRoute.Sitemap = SOFLA_CITIES.flatMap(c => [
     { url: `${base}/comprar/${c.slug}`, lastModified: now, changeFrequency: "daily" as const, priority: 0.8 },
     { url: `${base}/rentas/${c.slug}`, lastModified: now, changeFrequency: "weekly" as const, priority: 0.7 },
+    { url: `${base}/bajas-de-precio/${c.slug}`, lastModified: now, changeFrequency: "daily" as const, priority: 0.7 },
   ])
 
   // Webinars: the registration page while it is upcoming, and the replay page
