@@ -8,7 +8,7 @@ import {
   Search, Phone, Mail, Star, Facebook, Instagram, Linkedin, Youtube,
   ChevronRight, ChevronLeft, MapPin, Bed, Bath, Maximize2, TrendingUp, Award, Shield,
   Menu, X, BarChart2, Calendar, ArrowRight, Home, MessageCircle,
-  CheckCircle, ChevronDown,
+  CheckCircle, ChevronDown, Calculator, KeyRound, HandCoins, TrendingDown,
 } from "lucide-react"
 import type { AIConfig, Property } from "@prisma/client"
 
@@ -39,10 +39,31 @@ const NAV_LINKS = [
   { label: "HOME",             href: "/site" },
   { label: "BUY",              href: "/homes" },
   { label: "SELL",             href: "/valuacion" },
+  { label: "PRICE DROPS",      href: "/bajas-de-precio" },
   { label: "PRE-CONSTRUCTION", href: "/new-construction" },
   { label: "PROJECTS",         href: "/proyectos" },
   { label: "ABOUT",            href: "/site#about" },
   { label: "MARKET SNAPSHOT",  href: "/site#market" },
+]
+
+// Home-page cards for the free buyer tools.
+const TOOL_CARDS = [
+  { href: "/renta-o-compra", Icon: Calculator, title: "¿Rentar o comprar?",
+    text: "¿Pagas renta? Mira qué casa podrías comprar con lo mismo cada mes.", cta: "Calcular" },
+  { href: "/primera-casa", Icon: KeyRound, title: "¿Cuánta casa puedo comprar?",
+    text: "Con tu ingreso y tus deudas, estima el precio de casa que te alcanza.", cta: "Descubrirlo" },
+  { href: "/ayuda-pago-inicial", Icon: HandCoins, title: "Ayuda para el pago inicial",
+    text: "Responde unas preguntas rápidas y ve qué programas de ayuda podrías pedir.", cta: "Ver programas" },
+  { href: "/bajas-de-precio", Icon: TrendingDown, title: "Casas que bajaron de precio",
+    text: "Oportunidades del MLS en el Sur de la Florida, la rebaja más grande primero.", cta: "Ver rebajas" },
+]
+
+// Free buyer tools (each one is a lead magnet and a search landing page).
+const FREE_TOOLS = [
+  { label: "¿Rentar o comprar?",           href: "/renta-o-compra" },
+  { label: "¿Cuánta casa puedo comprar?",   href: "/primera-casa" },
+  { label: "Ayuda para el pago inicial",    href: "/ayuda-pago-inicial" },
+  { label: "Casas que bajaron de precio",   href: "/bajas-de-precio" },
 ]
 
 // ─── Animation variants ───────────────────────────────────────────────────────
@@ -590,6 +611,36 @@ export default function HomeClient({ config, websiteConfig, featuredProperties }
         </div>
       </section>
 
+      {/* ── FREE BUYER TOOLS ── */}
+      <section className="py-20 bg-gray-50" aria-labelledby="free-tools-heading">
+        <div className="max-w-screen-xl mx-auto px-4">
+          <motion.div variants={stagger} initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.1 }}
+            className="text-center mb-12">
+            <motion.p variants={fadeUp} className="text-xs font-black uppercase tracking-[0.2em] text-[#c9a84c] mb-3">Gratis · Sin compromiso</motion.p>
+            <motion.h2 id="free-tools-heading" variants={fadeUp} className="font-serif text-4xl md:text-5xl font-black text-[#1a3a5c]">Herramientas para comprar tu casa</motion.h2>
+            <motion.div variants={fadeUp} className="w-16 h-1 bg-[#c9a84c] mx-auto mt-4 rounded-full" />
+          </motion.div>
+          <motion.div variants={stagger} initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.1 }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {TOOL_CARDS.map(({ href, Icon, title, text, cta }) => (
+              <motion.div key={href} variants={fadeUp}>
+                <Link href={href}
+                  className="group flex h-full flex-col rounded-2xl border-2 border-transparent bg-white p-6 shadow-sm hover:border-[#c9a84c] hover:shadow-lg transition-all duration-300">
+                  <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-[#1a3a5c] text-[#c9a84c]">
+                    <Icon className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <h3 className="text-lg font-black text-[#1a3a5c]">{title}</h3>
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-gray-600">{text}</p>
+                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-[#c9a84c]">
+                    {cta} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                  </span>
+                </Link>
+              </motion.div>
+            ))}
+          </motion.div>
+        </div>
+      </section>
+
       {/* ── FEATURED AREAS ── */}
       <section className="py-20 bg-white">
         <div className="max-w-screen-xl mx-auto px-4">
@@ -998,7 +1049,7 @@ export default function HomeClient({ config, websiteConfig, featuredProperties }
       {/* ── FOOTER ── */}
       <footer className="bg-[#080f1a] py-14 border-t border-white/5">
         <div className="max-w-screen-xl mx-auto px-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-10 mb-12">
             <div className="md:col-span-2">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-xl bg-[#1a3a5c] flex items-center justify-center">
@@ -1031,6 +1082,16 @@ export default function HomeClient({ config, websiteConfig, featuredProperties }
               <ul className="space-y-2.5">
                 {NAV_LINKS.map(l => (
                   <li key={l.label}>
+                    <Link href={l.href} className="text-gray-500 hover:text-[#c9a84c] transition-colors text-sm font-medium">{l.label}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-white font-black text-sm uppercase tracking-widest mb-5">Herramientas gratis</h3>
+              <ul className="space-y-2.5">
+                {FREE_TOOLS.map(l => (
+                  <li key={l.href}>
                     <Link href={l.href} className="text-gray-500 hover:text-[#c9a84c] transition-colors text-sm font-medium">{l.label}</Link>
                   </li>
                 ))}

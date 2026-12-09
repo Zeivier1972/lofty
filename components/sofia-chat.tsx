@@ -18,11 +18,11 @@ const PUBLIC_PREFIXES = [
   "/property", "/book", "/brochure", "/valuacion", "/site", "/capture", "/privacy",
   // Project landing pages — Sofía knows each one (lib/project-knowledge).
   "/domus", "/parkside", "/house-of-wellness", "/inversion", "/proyectos",
-  // First-time buyer calculator funnel.
-  "/primera-casa",
+  // First-time buyer calculator funnel and the other free buyer tools.
+  "/primera-casa", "/renta-o-compra", "/ayuda-pago-inicial", "/bajas-de-precio",
 ]
 /** Funnel pages where the chat must not pop open on its own. */
-const NO_AUTO_OPEN = ["/primera-casa", "/parkside/colombia"]
+const NO_AUTO_OPEN = ["/primera-casa", "/renta-o-compra", "/ayuda-pago-inicial", "/parkside/colombia"]
 
 function isPublicPage(path: string): boolean {
   if (path === "/") return true
@@ -66,6 +66,9 @@ function pageContextFrom(path: string): string {
   if (path.startsWith("/comprar/")) return `El visitante busca propiedades en ${decodeURIComponent(path.split("/")[2] || "").replace(/-/g, " ")}.`
   if (path.startsWith("/homes") || path.startsWith("/search")) return "El visitante está buscando propiedades."
   if (path.startsWith("/primera-casa")) return "El visitante está en la calculadora para compradores de primera vez (¿cuánta casa puedo comprar?). Ayúdale con pago inicial, crédito, préstamos FHA y programas de asistencia (sin inventar montos ni tasas actuales) y ofrécele agendar con Catherine."
+  if (path.startsWith("/renta-o-compra")) return "El visitante está en la calculadora ¿rentar o comprar? (compara su renta con el pago de una casa propia). Ayúdale a entender el resultado, el pago inicial y los programas de ayuda (sin inventar montos ni tasas actuales) y ofrécele ver casas a ese precio o agendar con Catherine."
+  if (path.startsWith("/ayuda-pago-inicial")) return "El visitante está en el buscador de ayuda para el pago inicial. Explícale los tipos de ayuda (estado, condado, Hometown Heroes, VA, FHA con regalo, aportes del vendedor) sin inventar montos, límites ni fechas, y ofrécele revisar su caso con Catherine y un prestamista."
+  if (path.startsWith("/bajas-de-precio")) return "El visitante está viendo casas que bajaron de precio. Ayúdale a encontrar oportunidades, explícale cómo negociar una casa rebajada y ofrécele activar alertas o ver una casa con Catherine."
   if (path.startsWith("/guias")) return "El visitante está leyendo una guía de inversión."
   if (path.startsWith("/proyectos")) return "El visitante está viendo la lista de proyectos de inversión de Catherine."
   const project = PROJECTS.find(p => path === p.href || path.startsWith(p.href + "/"))

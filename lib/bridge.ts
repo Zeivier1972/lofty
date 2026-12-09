@@ -472,3 +472,80 @@ export function bridgeToProperty(l: BridgeListing) {
     longitude: l.Longitude || undefined,
   }
 }
+
+// ── Price drops ──────────────────────────────────────────────────────────────
+
+async function odataProperty(filters: string[], orderBy: string, top: number): Promise<any[]> {
+  const token = process.env.BRIDGE_SERVER_TOKEN
+  if (!token) throw new Error("BRIDGE_SERVER_TOKEN not set")
+  const query = new URLSearchParams()
+  query.set("access_token", token)
+  query.set("$top", String(top))
+  query.set("$filter", filters.join(" and "))
+  query.set("$orderby", orderBy)
+  const res = await fetch(`${BRIDGE_ODATA_BASE}/Property?${query.toString()}`, { next: { revalidate: 900 } })
+  if (!res.ok) throw new Error(`Bridge ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const data = await res.json()
+  return data.value || []
+}
+
+/**
+ * Active for-sale homes whose price is below the original list price, newest
+ * price change first. Not every MLS dataset supports comparing two fields or
+ * sorting by PriceChangeTimestamp, so this degrades: field comparison + price
+ * change sort → field comparison + modification sort → plain query filtered
+ * here. Whatever the server can do, the result is the same shape.
+ */
+export async function searchReducedListings(p: {
+  cities?: string[]; minPrice?: number; maxPrice?: number; minBeds?: number; limit?: number
+}): Promise<any[]> {
+  const esc = (s: string) => s.replace(/'/g, "''")
+  const titleCase = (s: string) => s.trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
+  const limit = p.limit || 24
+  const base = [
+    `StandardStatus eq 'Active'`,
+    `PropertyType eq 'Residential'`,
+    `InternetEntireListingDisplayYN eq true`,
+  ]
+  if (p.minPrice) base.push(`ListPrice ge ${Math.round(p.minPrice)}`)
+  if (p.maxPrice) base.push(`ListPrice le ${Math.round(p.maxPrice)}`)
+  if (p.minBeds) base.push(`BedroomsTotal ge ${Math.round(p.minBeds)}`)
+  const cities = (p.cities || []).map(c => c.trim()).filter(Boolean)
+  if (cities.length === 1) base.push(`City eq '${esc(titleCase(cities[0]))}'`)
+  else if (cities.length > 1) base.push(`(${cities.map(c => `City eq '${esc(titleCase(c))}'`).join(" or ")})`)
+
+  const reduced = (l: any) => l.OriginalListPrice && l.ListPrice && l.ListPrice < l.OriginalListPrice
+  const attempts: [string[], string, number][] = [
+    [[...base, "ListPrice lt OriginalListPrice"], "PriceChangeTimestamp desc", limit],
+    [[...base, "ListPrice lt OriginalListPrice"], "ModificationTimestamp desc", limit],
+    [base, "ModificationTimestamp desc", Math.min(200, limit * 6)],
+  ]
+  let lastErr: unknown = null
+  for (const [f, o, top] of attempts) {
+    try {
+      const rows = await odataProperty(f, o, top)
+      return rows.filter(reduced).slice(0, limit)
+    } catch (e) {
+      lastErr = e
+      console.warn(`[bridge] reduced listings: "${o}" not supported, trying next: ${(e as Error)?.message || e}`)
+    }
+  }
+  throw lastErr
+}
+
+/** Current price/status for specific listings (saved homes), 20 keys per call. */
+export async function fetchListingsByKeys(keys: string[]): Promise<Record<string, any>> {
+  const out: Record<string, any> = {}
+  const uniq = Array.from(new Set(keys.filter(Boolean)))
+  for (let i = 0; i < uniq.length; i += 20) {
+    const chunk = uniq.slice(i, i + 20)
+    const filter = `(${chunk.map(k => `ListingKey eq '${k.replace(/'/g, "''")}'`).join(" or ")})`
+    try {
+      const rows = await odataProperty([filter], "ModificationTimestamp desc", chunk.length)
+      for (const r of rows) out[r.ListingKey] = r
+    } catch (e) {
+      console.warn("[bridge] fetchListingsByKeys chunk failed:", (e as Error)?.message || e)
+    }
+  }
+  return out
+}

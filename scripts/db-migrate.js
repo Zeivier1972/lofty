@@ -314,6 +314,14 @@ const STMTS = [
   // that keeps the migration off any assumption about the server's version or
   // installed extensions, and matches how partner tokens are already backfilled.
   `CREATE UNIQUE INDEX IF NOT EXISTS "WebinarRegistration_watchToken_key" ON "WebinarRegistration"("watchToken")`,
+  // Price-drop alerts (saved searches of type PRICE_DROP + last-seen prices)
+  `ALTER TABLE "SavedSearch" ADD COLUMN IF NOT EXISTS "alertType" TEXT NOT NULL DEFAULT 'NEW'`,
+  `CREATE TABLE IF NOT EXISTS "ListingPriceSnapshot" (
+    "listingKey" TEXT NOT NULL,
+    "price"      DOUBLE PRECISION NOT NULL,
+    "updatedAt"  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ListingPriceSnapshot_pkey" PRIMARY KEY ("listingKey")
+  )`,
 ]
 
 // ─── Email templates ─────────────────────────────────────────────────────────

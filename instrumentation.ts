@@ -95,6 +95,13 @@ export async function register() {
       .catch(e => console.error("[cron] rent-to-buy error:", e))
   })
 
+  // 14:41 UTC (9:41am EST / 10:41am EDT): price-drop alerts — leads whose
+  // saved home dropped in price, and /bajas-de-precio subscribers.
+  schedule("41 14 * * *", () => {
+    fetch(`${base}/api/cron/price-drops`, { headers })
+      .catch(e => console.error("[cron] price-drops error:", e))
+  })
+
   // Every 5 min: publish posts scheduled by hand in Redes sociales.
   schedule("*/5 * * * *", () => {
     fetch(`${base}/api/cron/social-scheduled`, { headers })

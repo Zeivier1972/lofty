@@ -663,9 +663,19 @@ model SavedSearch {
   minBeds         Int?
   minBaths        Float?
   propertySubType String?
+  /// "NEW" = new-listing alerts; "PRICE_DROP" = price-drop alerts
+  alertType       String   @default("NEW")
   isActive        Boolean  @default(true)
   lastNotifiedAt  DateTime @default(now())
   createdAt       DateTime @default(now())
+}
+
+/// Last price seen for a listing by the price-drop job, so a drop is only
+/// announced once and only when it actually happened since we last looked.
+model ListingPriceSnapshot {
+  listingKey String   @id
+  price      Float
+  updatedAt  DateTime @default(now()) @updatedAt
 }
 
 model SearchBehavior {
