@@ -33,6 +33,7 @@ export async function POST(req: Request) {
       DOMUS: "Domus Brickell Center",
       PRIMERA_CASA: "Primera Casa",
       RENTA_O_COMPRA: "Renta vs Compra",
+      AYUDA_PAGO_INICIAL: "Ayuda Pago Inicial",
       PARKSIDE: "Parkside",
     }
 

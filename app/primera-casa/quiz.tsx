@@ -233,7 +233,8 @@ export default function Quiz({ whatsappUrl }: { whatsappUrl: string }) {
                 Tus ahorros todavía no cubren el estimado de entrada + cierre. En Florida existen programas de asistencia
                 para el pago inicial para compradores de primera vez (estatales y del condado), y el vendedor puede aportar
                 a los gastos de cierre. Cada programa tiene requisitos de ingreso, crédito y precio — Catherine revisa
-                contigo para cuáles podrías calificar.
+                contigo para cuáles podrías calificar.{" "}
+                <a href="/ayuda-pago-inicial" className="font-medium underline">Ver qué ayuda podría aplicarte</a>.
               </span>
             </li>
           )}
