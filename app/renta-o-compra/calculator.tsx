@@ -297,7 +297,8 @@ export default function Calculator({ ratePct, whatsappUrl }: { ratePct: number; 
               </dl>
               <p className="mt-3 text-sm text-slate-600">
                 En Florida hay programas de ayuda para el pago inicial y los gastos de cierre para compradores de primera vez, y el vendedor
-                puede aportar al cierre. Un prestamista te dice cuáles aplican a tu caso.
+                puede aportar al cierre.{" "}
+                <a href="/ayuda-pago-inicial" className="font-medium text-teal-800 underline">Mira qué ayuda podría aplicarte</a>.
               </p>
             </div>
           </div>

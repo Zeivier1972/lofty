@@ -32,6 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/domus`, lastModified: now, changeFrequency: "weekly", priority: 0.9 },
     { url: `${base}/primera-casa`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
     { url: `${base}/renta-o-compra`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${base}/ayuda-pago-inicial`, lastModified: now, changeFrequency: "monthly", priority: 0.9 },
     { url: `${base}/rentas`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/proyectos`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/book`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
