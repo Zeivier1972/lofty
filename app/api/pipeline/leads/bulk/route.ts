@@ -4,6 +4,7 @@ export const maxDuration = 300 // large moves also fire per-lead outreach
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { triggerStageOutreach } from "@/lib/lead-flow"
+import { isBadLeadStage, retireBadLeads } from "@/lib/bad-lead"
 
 // PATCH: move multiple leads to a stage
 // body: { ids: string[], stageId: string }
@@ -34,6 +35,9 @@ export async function PATCH(req: Request) {
       where: { contactId: { in: leads.map((l: { contactId: string }) => l.contactId) }, isRead: false },
       data: { isRead: true },
     }).catch(() => {})
+
+    // Bad Leads: cancel their tasks, pause Sofía, end every follow-up.
+    if (isBadLeadStage(stage.name)) await retireBadLeads(leads.map(l => l.contactId))
 
     return NextResponse.json({ updated: ids.length })
   } catch (e) {
@@ -108,6 +112,9 @@ export async function POST(req: Request) {
         })),
       })
     }
+
+    // Bad Leads: cancel their tasks, pause Sofía, end every follow-up.
+    if (changedContactIds.length > 0 && isBadLeadStage(stage.name)) await retireBadLeads(changedContactIds)
 
     // Send the outreach text+email once to each lead moved INTO a Contacted
     // stage (per-contact cooldown prevents doubles; no-op for other stages).

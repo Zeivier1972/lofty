@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { triggerStageOutreach } from "@/lib/lead-flow"
+import { isBadLeadStage, retireBadLead } from "@/lib/bad-lead"
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   try {
@@ -42,6 +43,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
       // Moving INTO a Contacted stage sends the outreach text+email once
       await triggerStageOutreach(lead.contactId, lead.stage.name)
+      // Bad Leads: cancel their tasks, pause Sofía, end every follow-up.
+      if (isBadLeadStage(lead.stage.name)) await retireBadLead(lead.contactId).catch(e => console.error("[pipeline] bad lead:", e))
     }
 
     return NextResponse.json(lead)
