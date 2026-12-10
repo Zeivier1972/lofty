@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { RoomVideo } from "@/lib/webinar-room"
+import { startWaitingMusic, type WaitingMusic } from "@/lib/waiting-music"
 
 /**
  * The automatic webinar room.
@@ -33,6 +34,10 @@ type Props = {
   replayUrl: string
   /** Zoom/Meet link where Catherine answers questions live after the video. */
   liveQaUrl?: string | null
+  /** Project photo behind the waiting screen. */
+  cover?: string | null
+  /** What the presentation covers, shown while people wait. */
+  learn?: string[]
   /** Catherine checking the room from the CRM: no chat, no attendance. */
   preview?: boolean
 }
@@ -113,6 +118,15 @@ export function RoomClient(p: Props) {
 
   const enter = () => setJoined(true)
 
+  // ── Waiting-room music (starts from a tap; browsers block sound otherwise) ──
+  const musicRef = useRef<WaitingMusic | null>(null)
+  const [musicOn, setMusicOn] = useState(false)
+  const toggleMusic = () => {
+    if (musicRef.current) { musicRef.current.stop(); musicRef.current = null; setMusicOn(false); return }
+    musicRef.current = startWaitingMusic()
+    setMusicOn(!!musicRef.current)
+  }
+
   // Preview: restart the clock at a chosen second. The old player is thrown
   // away so a fresh one is built at the new position; without this, a second
   // test left a dead player (black box) because one already "existed".
@@ -120,6 +134,17 @@ export function RoomClient(p: Props) {
     try { ytRef.current?.destroy?.() } catch {}
     ytRef.current = null
     if (mountRef.current) mountRef.current.innerHTML = ""
+  }
+  useEffect(() => {
+    if ((phase === "playing" || phase === "ended") && musicRef.current) { musicRef.current.stop(); musicRef.current = null; setMusicOn(false) }
+  }, [phase])
+  useEffect(() => () => { musicRef.current?.stop() }, [])
+
+  const simulateWait = () => {
+    dropPlayer()
+    setVideoEnded(false)
+    setJoined(false)
+    setSimStart(now() + 3 * 60000)
   }
   const simulateAt = (secs: number) => {
     dropPlayer()
@@ -287,18 +312,23 @@ export function RoomClient(p: Props) {
           <section className="space-y-4">
             <div className="relative overflow-hidden rounded-2xl bg-black pt-[56.25%]">
               <div className="absolute inset-0 flex items-center justify-center">
-                {phase === "early" && (
-                  <div className="px-6 text-center">
-                    <p className="text-lg font-semibold">La sala abre 30 minutos antes.</p>
-                    <p className="mt-1 text-sm text-slate-400">Empieza en {countdown(start - tick)}</p>
-                  </div>
-                )}
-                {phase === "waiting" && (
-                  <div className="px-6 text-center">
-                    <p className="text-sm text-slate-400">La presentación empieza en</p>
-                    <p className="mt-1 text-4xl font-bold tabular-nums sm:text-5xl">{countdown(start - tick)}</p>
-                    <p className="mt-3 text-sm text-slate-400">Mientras tanto, escribe en el chat de dónde nos ves 👋</p>
-                  </div>
+                {(phase === "early" || phase === "waiting") && (
+                  <>
+                    {p.cover && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.cover} alt={`Proyecto de la presentación: ${p.title}`} className="absolute inset-0 h-full w-full motion-safe:animate-roomzoom object-cover" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/55 to-black/80" />
+                    <div className="relative px-6 text-center">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-white/80 sm:text-xs">Catherine Gomez · Realtor · Miami</p>
+                      <p className="mt-2 text-sm text-white/80 sm:text-base">{phase === "early" ? "La sala abre 30 minutos antes. Empieza en" : "La presentación empieza en"}</p>
+                      <p className="mt-1 text-4xl font-bold tabular-nums sm:text-6xl">{countdown(start - tick)}</p>
+                      {phase === "waiting" && <p className="mt-2 hidden text-sm text-white/85 sm:block">Mientras tanto, escribe en el chat de dónde nos ves 👋</p>}
+                      <button onClick={toggleMusic} className="mt-3 rounded-full bg-white/15 px-4 py-2 text-xs font-bold backdrop-blur hover:bg-white/25 sm:text-sm">
+                        {musicOn ? "🔇 Quitar música" : "🔊 Música de espera"}
+                      </button>
+                    </div>
+                  </>
                 )}
                 {phase === "playing" && !joined && (
                   <button onClick={enter} className="rounded-full bg-sky-600 px-8 py-4 text-lg font-bold hover:bg-sky-500">
@@ -334,12 +364,22 @@ export function RoomClient(p: Props) {
             {p.preview && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-400/15 px-3 py-2">
                 <span className="text-xs font-semibold text-amber-200">Vista previa:</span>
+                <button onClick={simulateWait} className="rounded-full bg-amber-400 px-4 py-2 text-xs font-bold text-slate-900">Probar la espera</button>
                 <button onClick={() => simulateAt(0)} className="rounded-full bg-amber-400 px-4 py-2 text-xs font-bold text-slate-900">Probar desde el inicio</button>
                 <button onClick={() => simulateAt(p.ctaAtSecs - 10)} className="rounded-full bg-amber-400 px-4 py-2 text-xs font-bold text-slate-900">Probar en el botón de cita (min {Math.floor(p.ctaAtSecs / 60)})</button>
               </div>
             )}
             {phase === "playing" && joined && (
               <p className="text-xs text-slate-400">Si se corta, recarga la página: vuelves al mismo punto que todos.{p.liveQaUrl ? " Al terminar el video, Catherine responde preguntas en vivo: quédate en esta página." : ""}</p>
+            )}
+            {(phase === "early" || phase === "waiting") && !!p.learn?.length && (
+              <div className="rounded-2xl bg-white/5 p-4 ring-1 ring-white/10 sm:p-5">
+                <p className="text-sm font-bold uppercase tracking-wide text-sky-300">En esta presentación vas a ver</p>
+                <ul className="mt-2 space-y-1.5 text-sm text-slate-200">
+                  {p.learn.map(t => <li key={t} className="flex gap-2"><span className="text-emerald-400">✓</span><span>{t}</span></li>)}
+                </ul>
+                <p className="mt-3 text-xs text-slate-400">Duración: unos {p.durationMins} minutos. Es una presentación grabada; el chat es en vivo{p.liveQaUrl ? " y al final Catherine responde preguntas en vivo por Zoom" : ""}.</p>
+              </div>
             )}
             {liveQaOpen && liveQaBox}
             {showCta && ctaBox}
