@@ -1317,6 +1317,10 @@ model Webinar {
   /// Minute of the recording at which the "book a call" button appears.
   /// Null = at 75% of the duration.
   ctaAtMins     Int?
+  /// Optional live Q&A link (Zoom, Google Meet, YouTube Live…) shown in the
+  /// room as a big button when the recording ends, so Catherine can answer
+  /// questions live on camera. Null = the chat only.
+  liveQaUrl     String?
 
   coverImageUrl String?
   registrations WebinarRegistration[]

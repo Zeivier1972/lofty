@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
-import { parseRoomVideo, ROOM_VIDEO_HELP } from "@/lib/webinar-room"
+import { parseRoomVideo, ROOM_VIDEO_HELP, cleanLiveQaUrl } from "@/lib/webinar-room"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { createMeeting, zoomConfigured } from "@/lib/zoom"
@@ -38,7 +38,7 @@ export async function GET() {
       id: true, slug: true, series: true, title: true, description: true,
       startsAt: true, durationMins: true, timezone: true, status: true,
       zoomJoinUrl: true, zoomMeetingId: true, replayUrl: true, projectSlug: true, coverImageUrl: true,
-      invitedAt: true, invitedTags: true, repeatWeekly: true, autoInviteTags: true, autoVideoUrl: true, ctaAtMins: true,
+      invitedAt: true, invitedTags: true, repeatWeekly: true, autoInviteTags: true, autoVideoUrl: true, ctaAtMins: true, liveQaUrl: true,
       _count: { select: { registrations: true } },
     },
   })
@@ -118,6 +118,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `Ese enlace de video no se puede reproducir en la sala. ${ROOM_VIDEO_HELP}` }, { status: 400 })
   }
   const ctaAtMins = body.ctaAtMins === undefined || body.ctaAtMins === null || body.ctaAtMins === "" ? null : Math.max(0, Math.min(480, Math.round(Number(body.ctaAtMins)) || 0))
+  const liveQa = autoVideoUrl ? cleanLiveQaUrl(body.liveQaUrl) : null
+  if (liveQa === "invalid") {
+    return NextResponse.json({ error: "El enlace de preguntas en vivo debe empezar con https:// (Zoom, Google Meet, YouTube Live…)." }, { status: 400 })
+  }
 
   const wantedProject = String(body.projectSlug || "").trim()
   const project = findProject(wantedProject)
@@ -165,6 +169,7 @@ export async function POST(req: Request) {
       coverImageUrl: String(body.coverImageUrl || "").trim() || project?.og || null,
       autoVideoUrl: autoVideoUrl || null,
       ctaAtMins,
+      liveQaUrl: liveQa,
     },
   })
 

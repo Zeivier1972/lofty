@@ -8,7 +8,7 @@ import { deleteMeeting } from "@/lib/zoom"
 import { sendEmail, wrapEmail } from "@/lib/email"
 import { parseTags } from "@/lib/webinar-invite"
 import { slugify } from "@/lib/webinar-recurrence"
-import { parseRoomVideo, ROOM_VIDEO_HELP } from "@/lib/webinar-room"
+import { parseRoomVideo, ROOM_VIDEO_HELP, cleanLiveQaUrl } from "@/lib/webinar-room"
 
 const BASE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -111,6 +111,13 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
     data.autoVideoUrl = url || null
     goingAuto = !!url
+  }
+  if (body.liveQaUrl !== undefined) {
+    const v = cleanLiveQaUrl(body.liveQaUrl)
+    if (v === "invalid") {
+      return NextResponse.json({ error: "El enlace de preguntas en vivo debe empezar con https:// (Zoom, Google Meet, YouTube Live…)." }, { status: 400 })
+    }
+    data.liveQaUrl = v
   }
   if (body.ctaAtMins !== undefined) {
     data.ctaAtMins = body.ctaAtMins === null || body.ctaAtMins === "" ? null : Math.max(0, Math.min(480, Math.round(Number(body.ctaAtMins)) || 0))

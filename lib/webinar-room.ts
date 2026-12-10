@@ -187,3 +187,14 @@ Formato exacto: {"action":"answer|escalate|skip","reply":"...","note":"..."}`
     return { action: "escalate", reply: "", note: opts.question.slice(0, 400) }
   }
 }
+
+/** A live Q&A link must be a plain https URL (Zoom, Meet, YouTube Live…). */
+export function cleanLiveQaUrl(raw: unknown): string | null | "invalid" {
+  const v = String(raw ?? "").trim()
+  if (!v) return null
+  try {
+    const u = new URL(v)
+    if (u.protocol !== "https:") return "invalid"
+    return u.toString()
+  } catch { return "invalid" }
+}
