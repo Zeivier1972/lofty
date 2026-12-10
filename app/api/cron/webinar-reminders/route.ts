@@ -181,9 +181,9 @@ export async function GET(req: Request) {
       startsAt: { gt: new Date(now - 60 * 60000), lte: new Date(now + 2 * 86400000) },
     },
     select: {
-      id: true, slug: true, title: true, startsAt: true, zoomJoinUrl: true, autoVideoUrl: true,
+      id: true, slug: true, title: true, startsAt: true, zoomJoinUrl: true, autoVideoUrl: true, timezone: true,
       registrations: {
-        select: { id: true, email: true, firstName: true, phone: true, lastStage: true, contactId: true, watchToken: true },
+        select: { id: true, email: true, firstName: true, phone: true, lastStage: true, contactId: true, watchToken: true, createdAt: true },
       },
     },
   })
@@ -200,9 +200,18 @@ export async function GET(req: Request) {
     if (!stage) continue
 
     const publicJoin = w.zoomJoinUrl || `${BASE}/webinar/${w.slug}`
+    // The "day before" reminder can run on the day itself (it covers 75 min to
+    // 24 h out), so say "hoy" or "mañana" by the calendar in Miami.
+    const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: w.timezone || "America/New_York" }).format(d)
+    const isToday = dayKey(w.startsAt) === dayKey(new Date(now))
+    const dayWord = isToday ? "hoy" : "mañana"
 
     for (const r of w.registrations) {
       if (alreadyPast(r.lastStage, stage)) continue
+      // Someone who just registered already has the confirmation with the date
+      // and link; a "reminder" minutes later is noise. They still get the
+      // 1-hour and live ones.
+      if (stage === "REMINDER_1D" && now - r.createdAt.getTime() < 6 * 3600000) continue
       // Personal link: opens Zoom with their name filled in, which is how a
       // guest who is not signed in to Zoom gets counted as attending.
       // Automatic sessions: the same personal link, which opens the room.
@@ -238,11 +247,11 @@ export async function GET(req: Request) {
               sms: `${first}, en 1 hora empieza "${w.title}" (${when}). Enlace 👉 ${joinUrl}`,
             }
           : {
-              subject: `Mañana: ${w.title}`,
-              html: shell(`<h2 style="color:#0c4a6e">${first}, nos vemos mañana</h2>
+              subject: `${isToday ? "Hoy" : "Mañana"}: ${w.title}`,
+              html: shell(`<h2 style="color:#0c4a6e">${first}, nos vemos ${dayWord}</h2>
                 <p style="color:#334155;line-height:1.6"><strong>${when}</strong>. Vamos a ver los números reales del proyecto${auto ? ", y puedes hacer tus preguntas en el chat durante la presentación" : ", y al final hay preguntas abiertas — esa parte no queda en la grabación"}.</p>
                 <p><a href="${joinUrl}" style="background:#0369a1;color:#fff;padding:14px 30px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">Ver el enlace →</a></p>`),
-              sms: `${first}, mañana es "${w.title}": ${when}. Enlace 👉 ${joinUrl}`,
+              sms: `${first}, ${dayWord} es "${w.title}": ${when}. Enlace 👉 ${joinUrl}`,
             }
 
       let delivered = false
