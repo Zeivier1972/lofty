@@ -816,9 +816,11 @@ function WebinarRow({
           </a>
         )}
         {isAuto && (
-          <a href={`${pageUrl}/sala`} target="_blank" rel="noopener noreferrer"
+          // Same host as the CRM, so the room sees Catherine signed in and
+          // opens the preview instead of the sign-up form.
+          <a href={`/webinar/${w.slug}/sala`} target="_blank" rel="noopener noreferrer"
             className="flex items-center gap-1.5 text-gray-600 hover:text-gray-800">
-            <ExternalLink className="h-4 w-4" /> Sala
+            <ExternalLink className="h-4 w-4" /> Sala (vista previa)
           </a>
         )}
         {isAuto && (
