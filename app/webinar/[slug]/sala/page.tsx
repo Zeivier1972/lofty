@@ -24,7 +24,7 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
     where: { slug: params.slug },
     select: {
       id: true, slug: true, title: true, startsAt: true, durationMins: true, timezone: true, status: true,
-      autoVideoUrl: true, ctaAtMins: true, replayUrl: true,
+      autoVideoUrl: true, ctaAtMins: true, replayUrl: true, liveQaUrl: true,
     },
   })
   if (!w) notFound()
@@ -88,6 +88,7 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
       preview={preview}
       serverNow={Date.now()}
       bookUrl="/book"
+      liveQaUrl={w.liveQaUrl}
       replayUrl={`/webinar/${w.slug}/replay?w=${encodeURIComponent(token)}`}
     />
   )

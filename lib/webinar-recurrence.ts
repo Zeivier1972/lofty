@@ -65,7 +65,7 @@ export async function ensureWeeklyWebinars(now = Date.now()): Promise<string[]> 
     select: {
       id: true, slug: true, series: true, title: true, description: true, projectSlug: true,
       startsAt: true, durationMins: true, timezone: true, language: true, status: true,
-      coverImageUrl: true, autoInviteTags: true, autoVideoUrl: true, ctaAtMins: true,
+      coverImageUrl: true, autoInviteTags: true, autoVideoUrl: true, ctaAtMins: true, liveQaUrl: true,
     },
   })
 
@@ -102,7 +102,7 @@ export async function ensureWeeklyWebinars(now = Date.now()): Promise<string[]> 
           slug, series, title: w.title, description: w.description, projectSlug: w.projectSlug,
           startsAt: next, durationMins: w.durationMins, timezone: w.timezone, language: w.language,
           coverImageUrl: w.coverImageUrl, repeatWeekly: true, autoInviteTags: w.autoInviteTags,
-          autoVideoUrl: w.autoVideoUrl, ctaAtMins: w.ctaAtMins,
+          autoVideoUrl: w.autoVideoUrl, ctaAtMins: w.ctaAtMins, liveQaUrl: w.liveQaUrl,
         },
       })
       notes.push(`🔁 Próxima sesión semanal creada: "${w.title}" ${day}`)

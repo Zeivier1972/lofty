@@ -28,6 +28,7 @@ type Webinar = {
   autoInviteTags: string
   autoVideoUrl: string | null
   ctaAtMins: number | null
+  liveQaUrl: string | null
   questionsWaiting: number
 }
 
@@ -172,9 +173,9 @@ const fmt = (iso: string, tz: string) =>
  * Automatic session: the recording plays by itself in the room on the website
  * at the start time, with Sofía answering the chat. No Zoom.
  */
-function AutoModeFields({ on, url, cta, duration, onChange }: {
-  on: boolean; url: string; cta: string; duration: number
-  onChange: (v: { on?: boolean; url?: string; cta?: string }) => void
+function AutoModeFields({ on, url, cta, live, duration, onChange }: {
+  on: boolean; url: string; cta: string; live: string; duration: number
+  onChange: (v: { on?: boolean; url?: string; cta?: string; live?: string }) => void
 }) {
   const defaultCta = Math.round(duration * 0.75)
   return (
@@ -203,6 +204,12 @@ function AutoModeFields({ on, url, cta, duration, onChange }: {
               className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
             <p className="mt-1 text-[11px] text-gray-500">Vacío = minuto {defaultCta} (75%).</p>
           </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-gray-600">Preguntas en vivo al terminar el video (opcional)</label>
+            <input value={live} onChange={e => onChange({ live: e.target.value })} placeholder="https://zoom.us/j/… o https://meet.google.com/…"
+              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            <p className="mt-1 text-[11px] text-gray-500">Si lo pones, al terminar el video la sala muestra un botón grande para entrar contigo en vivo, y durante el video avisa que al final respondes preguntas en vivo. Ten tu Zoom abierto a esa hora.</p>
+          </div>
         </div>
       )}
     </div>
@@ -221,7 +228,7 @@ export function WebinarsClient() {
     title: "", description: "", startsAt: "", durationMins: 60,
     series: "inversion-miami", projectSlug: "", recorded: false,
     repeatWeekly: false, autoInviteTags: [] as string[],
-    autoMode: false, autoVideoUrl: "", ctaAtMins: "",
+    autoMode: false, autoVideoUrl: "", ctaAtMins: "", liveQaUrl: "",
   })
 
   const load = async () => {
@@ -250,6 +257,7 @@ export function WebinarsClient() {
           timezone: ZONE,
           autoVideoUrl: form.autoMode && !form.recorded ? form.autoVideoUrl : "",
           ctaAtMins: form.autoMode && form.ctaAtMins !== "" ? Number(form.ctaAtMins) : null,
+          liveQaUrl: form.autoMode ? form.liveQaUrl.trim() : "",
         }),
       })
       const data = await res.json()
@@ -263,7 +271,7 @@ export function WebinarsClient() {
             : `Creado. ${data.zoomNote || ""} Página: ${SITE}/webinar/${data.slug}`,
       })
       setShowForm(false)
-      setForm({ title: "", description: "", startsAt: "", durationMins: 60, series: "inversion-miami", projectSlug: "", recorded: false, repeatWeekly: false, autoInviteTags: [], autoMode: false, autoVideoUrl: "", ctaAtMins: "" })
+      setForm({ title: "", description: "", startsAt: "", durationMins: 60, series: "inversion-miami", projectSlug: "", recorded: false, repeatWeekly: false, autoInviteTags: [], autoMode: false, autoVideoUrl: "", ctaAtMins: "", liveQaUrl: "" })
       load()
     } catch (err: any) {
       setMsg({ kind: "err", text: err.message })
@@ -436,8 +444,8 @@ export function WebinarsClient() {
           </div>
 
           {!form.recorded && (
-            <AutoModeFields on={form.autoMode} url={form.autoVideoUrl} cta={form.ctaAtMins} duration={form.durationMins}
-              onChange={v => setForm(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}) }))} />
+            <AutoModeFields on={form.autoMode} url={form.autoVideoUrl} cta={form.ctaAtMins} live={form.liveQaUrl} duration={form.durationMins}
+              onChange={v => setForm(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}), ...(v.live !== undefined ? { liveQaUrl: v.live } : {}) }))} />
           )}
 
           {!form.recorded && (
@@ -663,7 +671,7 @@ function WebinarRow({
     title: w.title, description: w.description || "", projectSlug: w.projectSlug || "",
     startsAt: toMiamiLocal(w.startsAt), durationMins: String(w.durationMins), notify: true,
     repeatWeekly: w.repeatWeekly, autoInviteTags: tagsOf(w.autoInviteTags),
-    autoMode: !!w.autoVideoUrl, autoVideoUrl: w.autoVideoUrl || "", ctaAtMins: w.ctaAtMins == null ? "" : String(w.ctaAtMins),
+    autoMode: !!w.autoVideoUrl, autoVideoUrl: w.autoVideoUrl || "", ctaAtMins: w.ctaAtMins == null ? "" : String(w.ctaAtMins), liveQaUrl: w.liveQaUrl || "",
   })
   const [showChat, setShowChat] = useState(false)
   const seriesUrl = w.series ? `${SITE}/webinar/serie/${w.series}` : null
@@ -704,6 +712,7 @@ function WebinarRow({
       body.autoInviteTags = edit.repeatWeekly ? edit.autoInviteTags : []
       body.autoVideoUrl = edit.autoMode ? edit.autoVideoUrl.trim() : ""
       body.ctaAtMins = edit.autoMode && edit.ctaAtMins !== "" ? Number(edit.ctaAtMins) : null
+      body.liveQaUrl = edit.autoMode ? edit.liveQaUrl.trim() : ""
     }
     const data = await call("PATCH", body)
     if (!data) return
@@ -758,6 +767,7 @@ function WebinarRow({
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-full bg-sky-50 px-2.5 py-1 font-semibold text-sky-700">▶️ Automática: la grabación empieza sola</span>
           <span className="text-gray-600">Botón de cita en el minuto {w.ctaAtMins ?? Math.round(w.durationMins * 0.75)}</span>
+          {w.liveQaUrl && <span className="text-gray-600">· 🔴 Preguntas en vivo al final</span>}
         </div>
       )}
 
@@ -939,8 +949,8 @@ function WebinarRow({
             </div>
           )}
           {canMove && (
-            <AutoModeFields on={edit.autoMode} url={edit.autoVideoUrl} cta={edit.ctaAtMins} duration={Number(edit.durationMins) || w.durationMins}
-              onChange={v => setEdit(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}) }))} />
+            <AutoModeFields on={edit.autoMode} url={edit.autoVideoUrl} cta={edit.ctaAtMins} live={edit.liveQaUrl} duration={Number(edit.durationMins) || w.durationMins}
+              onChange={v => setEdit(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}), ...(v.live !== undefined ? { liveQaUrl: v.live } : {}) }))} />
           )}
           {dateChanged && w.registrations > 0 && (
             <label className="flex items-center gap-2 text-sm text-gray-700">

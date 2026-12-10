@@ -31,6 +31,8 @@ type Props = {
   serverNow: number
   bookUrl: string
   replayUrl: string
+  /** Zoom/Meet link where Catherine answers questions live after the video. */
+  liveQaUrl?: string | null
   /** Catherine checking the room from the CRM: no chat, no attendance. */
   preview?: boolean
 }
@@ -38,6 +40,20 @@ type Props = {
 const BEAT_MS = 15000
 const CHAT_POLL_MS = 5000
 const DOORS_OPEN_MINS = 30
+/** How long after the recording ends the "join live" button stays up. */
+const LIVE_QA_MINS = 60
+
+/** Turns https links in Catherine's chat messages into tappable links. */
+function Linkified({ text }: { text: string }) {
+  const parts = text.split(/(https:\/\/[^\s]+)/g)
+  return (
+    <>
+      {parts.map((part, i) => /^https:\/\//.test(part)
+        ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-semibold underline">{part}</a>
+        : <span key={i}>{part}</span>)}
+    </>
+  )
+}
 const MAX_DRIFT_SECS = 4
 
 function loadYouTubeApi(): Promise<any> {
@@ -233,6 +249,18 @@ export function RoomClient(p: Props) {
     } finally { setSending(false) }
   }
 
+  const liveQaOpen = !!p.liveQaUrl && !p.cancelled && phase === "ended" && (!!p.preview || tick < end + LIVE_QA_MINS * 60000)
+  const liveQaBox = p.liveQaUrl && (
+    <div className="rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-center sm:p-5">
+      <p className="text-base font-bold text-slate-900 sm:text-lg"><span className="mr-1 inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-red-600 align-middle" /> Catherine está en vivo respondiendo preguntas</p>
+      <p className="mt-1 text-sm text-slate-700">Entra con cámara o solo escuchando. Trae tus dudas sobre la presentación.</p>
+      <a href={p.liveQaUrl} target="_blank" rel="noopener noreferrer"
+        className="mt-3 inline-block rounded-full bg-red-600 px-6 py-3 text-sm font-bold text-white hover:bg-red-700">
+        Entrar a las preguntas en vivo →
+      </a>
+    </div>
+  )
+
   // ── Layout ──────────────────────────────────────────────────────────────
   const ctaBox = (
     <div className="rounded-2xl border-2 border-sky-600 bg-sky-50 p-4 text-center sm:p-5">
@@ -280,7 +308,12 @@ export function RoomClient(p: Props) {
                 {phase === "ended" && (
                   <div className="px-6 text-center">
                     <p className="text-lg font-semibold">{p.cancelled ? "Esta sesión fue cancelada." : "La presentación terminó. ¡Gracias por acompañarnos!"}</p>
-                    {!p.cancelled && <a href={p.replayUrl} className="mt-2 inline-block text-sm text-sky-300 underline">Ver la grabación</a>}
+                    {liveQaOpen && (
+                      <a href={p.liveQaUrl!} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block rounded-full bg-red-600 px-6 py-3 text-sm font-bold text-white hover:bg-red-500">
+                        🔴 Entrar con Catherine en vivo
+                      </a>
+                    )}
+                    {!p.cancelled && <a href={p.replayUrl} className="mt-2 block text-sm text-sky-300 underline">Ver la grabación</a>}
                   </div>
                 )}
               </div>
@@ -306,8 +339,9 @@ export function RoomClient(p: Props) {
               </div>
             )}
             {phase === "playing" && joined && (
-              <p className="text-xs text-slate-400">Si se corta, recarga la página: vuelves al mismo punto que todos.</p>
+              <p className="text-xs text-slate-400">Si se corta, recarga la página: vuelves al mismo punto que todos.{p.liveQaUrl ? " Al terminar el video, Catherine responde preguntas en vivo: quédate en esta página." : ""}</p>
             )}
+            {liveQaOpen && liveQaBox}
             {showCta && ctaBox}
           </section>
 
@@ -329,7 +363,7 @@ export function RoomClient(p: Props) {
                     {m.author !== "guest" && (
                       <p className="mb-0.5 text-[11px] font-bold">{m.author === "catherine" ? (m.toAll ? "Catherine · para todos" : "Catherine") : "Sofía · asistente de Catherine"}</p>
                     )}
-                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                    <p className="whitespace-pre-wrap break-words">{m.author === "catherine" ? <Linkified text={m.text} /> : m.text}</p>
                   </div>
                 </div>
               ))}

@@ -6,6 +6,7 @@ const STMTS = [
   // Automatic webinar room (recorded presentation + chat)
   `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "autoVideoUrl" TEXT`,
   `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "ctaAtMins" INTEGER`,
+  `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "liveQaUrl" TEXT`,
   `CREATE TABLE IF NOT EXISTS "WebinarChat" (
     "id" TEXT NOT NULL,
     "webinarId" TEXT NOT NULL,
