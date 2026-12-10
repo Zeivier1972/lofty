@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
+import { parseRoomVideo, ROOM_VIDEO_HELP } from "@/lib/webinar-room"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { createMeeting, zoomConfigured } from "@/lib/zoom"
@@ -37,7 +38,7 @@ export async function GET() {
       id: true, slug: true, series: true, title: true, description: true,
       startsAt: true, durationMins: true, timezone: true, status: true,
       zoomJoinUrl: true, zoomMeetingId: true, replayUrl: true, projectSlug: true, coverImageUrl: true,
-      invitedAt: true, invitedTags: true, repeatWeekly: true, autoInviteTags: true,
+      invitedAt: true, invitedTags: true, repeatWeekly: true, autoInviteTags: true, autoVideoUrl: true, ctaAtMins: true,
       _count: { select: { registrations: true } },
     },
   })
@@ -61,6 +62,14 @@ export async function GET() {
   })
   const watchedBy = new Map(watched.map(a => [a.webinarId, a._count._all]))
 
+  // Questions in an automatic room still waiting for Catherine.
+  const waiting = await prisma.webinarChat.groupBy({
+    by: ["webinarId"],
+    where: { needsCatherine: true },
+    _count: { _all: true },
+  })
+  const waitingBy = new Map(waiting.map(a => [a.webinarId, a._count._all]))
+
   return NextResponse.json({
     zoomConfigured: zoomConfigured(),
     webinars: webinars.map(w => ({
@@ -68,6 +77,7 @@ export async function GET() {
       registrations: w._count.registrations,
       attendedCount: attendedBy.get(w.id) ?? 0,
       replayWatchedCount: watchedBy.get(w.id) ?? 0,
+      questionsWaiting: waitingBy.get(w.id) ?? 0,
     })),
   })
 }
@@ -101,6 +111,13 @@ export async function POST(req: Request) {
 
   const startsAt = recorded ? new Date(Date.now() - 60000) : new Date(String(body.startsAt || ""))
   if (isNaN(startsAt.getTime())) return NextResponse.json({ error: "Fecha inválida" }, { status: 400 })
+
+  // Automatic session: a recording the room plays at the start time, no Zoom.
+  const autoVideoUrl = recorded ? "" : String(body.autoVideoUrl || "").trim()
+  if (autoVideoUrl && !parseRoomVideo(autoVideoUrl)) {
+    return NextResponse.json({ error: `Ese enlace de video no se puede reproducir en la sala. ${ROOM_VIDEO_HELP}` }, { status: 400 })
+  }
+  const ctaAtMins = body.ctaAtMins === undefined || body.ctaAtMins === null || body.ctaAtMins === "" ? null : Math.max(0, Math.min(480, Math.round(Number(body.ctaAtMins)) || 0))
 
   const wantedProject = String(body.projectSlug || "").trim()
   const project = findProject(wantedProject)
@@ -146,6 +163,8 @@ export async function POST(req: Request) {
       // Falls back to the project's own social card, so a webinar about a
       // project never goes out as a bare link with no picture.
       coverImageUrl: String(body.coverImageUrl || "").trim() || project?.og || null,
+      autoVideoUrl: autoVideoUrl || null,
+      ctaAtMins,
     },
   })
 
@@ -153,7 +172,9 @@ export async function POST(req: Request) {
   // not get to it first — the cron only looks three days ahead, so a webinar
   // scheduled for tomorrow would otherwise sit without a link.
   let zoomNote: string | null = null
-  if (zoomConfigured() && startsAt.getTime() - Date.now() < 3 * 86400000) {
+  if (autoVideoUrl) {
+    zoomNote = "Sesión automática: la presentación se reproduce sola en la sala del sitio web. No usa Zoom."
+  } else if (zoomConfigured() && startsAt.getTime() - Date.now() < 3 * 86400000) {
     const res = await createMeeting({
       topic: title,
       startsAt,

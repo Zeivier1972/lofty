@@ -26,6 +26,9 @@ type Webinar = {
   invitedTags: string
   repeatWeekly: boolean
   autoInviteTags: string
+  autoVideoUrl: string | null
+  ctaAtMins: number | null
+  questionsWaiting: number
 }
 
 const tagsOf = (raw: string | null | undefined): string[] => {
@@ -165,6 +168,47 @@ const fmt = (iso: string, tz: string) =>
     hour: "numeric", minute: "2-digit", hour12: true,
   }).format(new Date(iso))
 
+/**
+ * Automatic session: the recording plays by itself in the room on the website
+ * at the start time, with Sofía answering the chat. No Zoom.
+ */
+function AutoModeFields({ on, url, cta, duration, onChange }: {
+  on: boolean; url: string; cta: string; duration: number
+  onChange: (v: { on?: boolean; url?: string; cta?: string }) => void
+}) {
+  const defaultCta = Math.round(duration * 0.75)
+  return (
+    <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3">
+      <label className="flex items-start gap-2 text-sm text-gray-800">
+        <input type="checkbox" checked={on} onChange={e => onChange({ on: e.target.checked })} className="mt-0.5 h-4 w-4 rounded border-gray-300" />
+        <span>
+          <strong>Sesión automática</strong> — la presentación grabada empieza sola a la hora, sin Zoom
+          <span className="block text-xs text-gray-500">
+            Se ve en la sala de tu sitio web, todos en el mismo minuto. Sofía responde el chat y tú puedes entrar a contestar desde aquí.
+            Se indica que es una presentación grabada con chat en vivo.
+          </span>
+        </span>
+      </label>
+      {on && (
+        <div className="mt-3 grid gap-3 border-t border-sky-100 pt-3 sm:grid-cols-[1fr_180px]">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">Enlace del video</label>
+            <input value={url} onChange={e => onChange({ url: e.target.value })} placeholder="https://youtu.be/… (puede ser no listado)"
+              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            <p className="mt-1 text-[11px] text-gray-500">YouTube, Vimeo, Dropbox o un archivo .mp4. Los enlaces de Zoom o Google Drive no se pueden reproducir. Pon la duración igual a la del video.</p>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">Botón de cita en el minuto</label>
+            <input type="number" min={0} max={480} value={cta} onChange={e => onChange({ cta: e.target.value })} placeholder={String(defaultCta)}
+              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            <p className="mt-1 text-[11px] text-gray-500">Vacío = minuto {defaultCta} (75%).</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function WebinarsClient() {
   const [list, setList] = useState<Webinar[]>([])
   const [zoomOk, setZoomOk] = useState(true)
@@ -177,6 +221,7 @@ export function WebinarsClient() {
     title: "", description: "", startsAt: "", durationMins: 60,
     series: "inversion-miami", projectSlug: "", recorded: false,
     repeatWeekly: false, autoInviteTags: [] as string[],
+    autoMode: false, autoVideoUrl: "", ctaAtMins: "",
   })
 
   const load = async () => {
@@ -203,6 +248,8 @@ export function WebinarsClient() {
           // A recording has no start time to convert — the server dates it now.
           startsAt: form.recorded ? undefined : toUtcIso(form.startsAt),
           timezone: ZONE,
+          autoVideoUrl: form.autoMode && !form.recorded ? form.autoVideoUrl : "",
+          ctaAtMins: form.autoMode && form.ctaAtMins !== "" ? Number(form.ctaAtMins) : null,
         }),
       })
       const data = await res.json()
@@ -216,7 +263,7 @@ export function WebinarsClient() {
             : `Creado. ${data.zoomNote || ""} Página: ${SITE}/webinar/${data.slug}`,
       })
       setShowForm(false)
-      setForm({ title: "", description: "", startsAt: "", durationMins: 60, series: "inversion-miami", projectSlug: "", recorded: false, repeatWeekly: false, autoInviteTags: [] })
+      setForm({ title: "", description: "", startsAt: "", durationMins: 60, series: "inversion-miami", projectSlug: "", recorded: false, repeatWeekly: false, autoInviteTags: [], autoMode: false, autoVideoUrl: "", ctaAtMins: "" })
       load()
     } catch (err: any) {
       setMsg({ kind: "err", text: err.message })
@@ -387,6 +434,11 @@ export function WebinarsClient() {
               ))}
             </select>
           </div>
+
+          {!form.recorded && (
+            <AutoModeFields on={form.autoMode} url={form.autoVideoUrl} cta={form.ctaAtMins} duration={form.durationMins}
+              onChange={v => setForm(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}) }))} />
+          )}
 
           {!form.recorded && (
             <div className="rounded-xl border border-gray-200 p-3">
@@ -598,7 +650,8 @@ function WebinarRow({
   // Worth telling apart from a live session that finished, because the two want
   // different things from her — one is an asset, the other needs its recording
   // uploaded and its attendance read.
-  const isRecording = w.status === "ENDED" && !w.zoomMeetingId
+  const isRecording = w.status === "ENDED" && !w.zoomMeetingId && !w.autoVideoUrl
+  const isAuto = !!w.autoVideoUrl
   // The date and length only move for a session that hasn't happened yet.
   const canMove = w.status === "SCHEDULED" && !past && !isRecording
   const canCancel = !past && w.status !== "CANCELLED" && w.status !== "ENDED" && !isRecording
@@ -610,7 +663,9 @@ function WebinarRow({
     title: w.title, description: w.description || "", projectSlug: w.projectSlug || "",
     startsAt: toMiamiLocal(w.startsAt), durationMins: String(w.durationMins), notify: true,
     repeatWeekly: w.repeatWeekly, autoInviteTags: tagsOf(w.autoInviteTags),
+    autoMode: !!w.autoVideoUrl, autoVideoUrl: w.autoVideoUrl || "", ctaAtMins: w.ctaAtMins == null ? "" : String(w.ctaAtMins),
   })
+  const [showChat, setShowChat] = useState(false)
   const seriesUrl = w.series ? `${SITE}/webinar/serie/${w.series}` : null
   const [copied, setCopied] = useState(false)
   const [people, setPeople] = useState<Registrant[] | null>(null)
@@ -647,6 +702,8 @@ function WebinarRow({
       if (Number(edit.durationMins) !== w.durationMins) body.durationMins = Number(edit.durationMins)
       body.repeatWeekly = edit.repeatWeekly
       body.autoInviteTags = edit.repeatWeekly ? edit.autoInviteTags : []
+      body.autoVideoUrl = edit.autoMode ? edit.autoVideoUrl.trim() : ""
+      body.ctaAtMins = edit.autoMode && edit.ctaAtMins !== "" ? Number(edit.ctaAtMins) : null
     }
     const data = await call("PATCH", body)
     if (!data) return
@@ -696,6 +753,13 @@ function WebinarRow({
             : past ? "Terminado" : "Programado"}
         </span>
       </div>
+
+      {isAuto && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full bg-sky-50 px-2.5 py-1 font-semibold text-sky-700">▶️ Automática: la grabación empieza sola</span>
+          <span className="text-gray-600">Botón de cita en el minuto {w.ctaAtMins ?? Math.round(w.durationMins * 0.75)}</span>
+        </div>
+      )}
 
       {w.repeatWeekly && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -751,10 +815,24 @@ function WebinarRow({
             <ExternalLink className="h-4 w-4" /> Enlace de los asistentes
           </a>
         )}
-        {!w.zoomMeetingId && w.status !== "CANCELLED" && !isRecording && !past && (
+        {isAuto && (
+          <a href={`${pageUrl}/sala`} target="_blank" rel="noopener noreferrer"
+            className="flex items-center gap-1.5 text-gray-600 hover:text-gray-800">
+            <ExternalLink className="h-4 w-4" /> Sala
+          </a>
+        )}
+        {isAuto && (
+          <button type="button" onClick={() => setShowChat(v => !v)}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${w.questionsWaiting ? "bg-amber-500 text-white hover:bg-amber-600" : "bg-sky-600 text-white hover:bg-sky-700"}`}>
+            💬 Chat de la sala{w.questionsWaiting ? ` · ${w.questionsWaiting} esperan respuesta` : ""}
+          </button>
+        )}
+        {!w.zoomMeetingId && w.status !== "CANCELLED" && !isRecording && !past && !isAuto && (
           <span className="text-xs text-amber-700">Zoom se crea 3 días antes</span>
         )}
       </div>
+
+      {showChat && <RoomChatPanel webinarId={w.id} />}
 
       {showPeople && (
         <div className="mt-3 overflow-hidden rounded-xl border border-gray-200">
@@ -858,6 +936,10 @@ function WebinarRow({
               )}
             </div>
           )}
+          {canMove && (
+            <AutoModeFields on={edit.autoMode} url={edit.autoVideoUrl} cta={edit.ctaAtMins} duration={Number(edit.durationMins) || w.durationMins}
+              onChange={v => setEdit(f => ({ ...f, ...(v.on !== undefined ? { autoMode: v.on } : {}), ...(v.url !== undefined ? { autoVideoUrl: v.url } : {}), ...(v.cta !== undefined ? { ctaAtMins: v.cta } : {}) }))} />
+          )}
           {dateChanged && w.registrations > 0 && (
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" checked={edit.notify} onChange={e => setEdit(f => ({ ...f, notify: e.target.checked }))} />
@@ -918,6 +1000,103 @@ function WebinarRow({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+type ChatThread = {
+  registrationId: string; name: string; contactId: string | null; watchedPct: number; waiting: boolean; lastAt: string | null
+  messages: { id: string; author: string; text: string; at: string; needsCatherine: boolean }[]
+}
+
+/**
+ * Catherine's view of the automatic room's chat: one conversation per person
+ * (waiting ones first), a reply box for each, and a message to everyone.
+ * Refreshes every 5 seconds while open, so she can follow it during the session.
+ */
+function RoomChatPanel({ webinarId }: { webinarId: string }) {
+  const [threads, setThreads] = useState<ChatThread[] | null>(null)
+  const [toAll, setToAll] = useState<{ id: string; text: string; at: string }[]>([])
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [sending, setSending] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  const load = () => fetch(`/api/webinars/${webinarId}/chat`, { cache: "no-store" })
+    .then(r => r.json()).then(d => { setThreads(d.threads || []); setToAll(d.toAll || []) }).catch(() => setThreads([]))
+
+  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [webinarId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function send(key: string, registrationId: string | null) {
+    const text = (drafts[key] || "").trim()
+    if (!text) return
+    setSending(key); setErr(null)
+    try {
+      const r = await fetch(`/api/webinars/${webinarId}/chat`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ registrationId, text }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) { setErr(d.error || "No se pudo enviar"); return }
+      setDrafts(x => ({ ...x, [key]: "" }))
+      // Refresh only this panel: reloading the whole list would close it
+      // mid-conversation. The waiting count on the button catches up on the
+      // next visit to the page.
+      await load()
+    } finally { setSending(null) }
+  }
+
+  const time = (iso: string) => new Date(iso).toLocaleTimeString("es-US", { hour: "numeric", minute: "2-digit" })
+
+  return (
+    <div className="mt-3 space-y-3 rounded-xl border border-sky-200 bg-sky-50/40 p-3">
+      <div className="rounded-xl border border-gray-200 bg-white p-3">
+        <p className="mb-1.5 text-xs font-semibold text-gray-600">Mensaje para todos en la sala</p>
+        <div className="flex gap-2">
+          <input value={drafts.__all || ""} onChange={e => setDrafts(x => ({ ...x, __all: e.target.value }))}
+            placeholder="Ej.: ¡Bienvenidos! Escriban sus preguntas aquí 👋"
+            className="min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button onClick={() => send("__all", null)} disabled={sending === "__all"}
+            className="rounded-xl bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60">Enviar</button>
+        </div>
+        {toAll.length > 0 && (
+          <ul className="mt-2 space-y-1 text-xs text-gray-500">
+            {toAll.slice(-3).map(m => <li key={m.id}>{time(m.at)} · {m.text}</li>)}
+          </ul>
+        )}
+      </div>
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      {threads === null ? (
+        <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Cargando…</p>
+      ) : threads.length === 0 ? (
+        <p className="text-sm text-gray-500">Nadie ha escrito todavía.</p>
+      ) : threads.map(t => (
+        <div key={t.registrationId} className={`rounded-xl border bg-white p-3 ${t.waiting ? "border-amber-400" : "border-gray-200"}`}>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-gray-900">
+              {t.name}
+              <span className="ml-2 text-xs font-normal text-gray-500">vio {t.watchedPct}%</span>
+              {t.waiting && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Espera tu respuesta</span>}
+            </p>
+            {t.contactId && <a href={`/contacts/${t.contactId}`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-600">Ver contacto →</a>}
+          </div>
+          <ul className="space-y-1 text-sm">
+            {t.messages.map(m => (
+              <li key={m.id} className={m.author === "guest" ? "text-gray-900" : m.author === "catherine" ? "text-amber-800" : "text-sky-800"}>
+                <span className="text-xs text-gray-400">{time(m.at)}</span>{" "}
+                <strong>{m.author === "guest" ? t.name.split(" ")[0] : m.author === "catherine" ? "Tú" : "Sofía"}:</strong> {m.text}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex gap-2">
+            <input value={drafts[t.registrationId] || ""} onChange={e => setDrafts(x => ({ ...x, [t.registrationId]: e.target.value }))}
+              onKeyDown={e => { if (e.key === "Enter") send(t.registrationId, t.registrationId) }}
+              placeholder={`Responder a ${t.name.split(" ")[0]}…`}
+              className="min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button onClick={() => send(t.registrationId, t.registrationId)} disabled={sending === t.registrationId}
+              className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60">Responder</button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

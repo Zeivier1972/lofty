@@ -167,12 +167,14 @@ async function onDemandBlock(
  * where a join link is no use to anyone.
  */
 async function sendConfirmation(
-  w: { id: string; slug: string; title: string; description: string; startsAt: Date; durationMins: number; timezone: string; zoomJoinUrl: string | null; series: string | null },
+  w: { id: string; slug: string; title: string; description: string; startsAt: Date; durationMins: number; timezone: string; zoomJoinUrl: string | null; series: string | null; autoVideoUrl?: string | null },
   to: { email: string; firstName: string; phone?: string | null; contactId: string | null; smsConsent?: boolean; watchToken: string },
 ): Promise<boolean> {
   const first = (to.firstName || "").split(" ")[0]
   const pageUrl = `${BASE}/webinar/${w.slug}`
-  const joinUrl = w.zoomJoinUrl ? personalJoinUrl(to.watchToken, w.zoomJoinUrl) : pageUrl
+  // An automatic session has its link from the start: the room on the website.
+  const hasLink = !!(w.zoomJoinUrl || w.autoVideoUrl)
+  const joinUrl = hasLink ? personalJoinUrl(to.watchToken, w.zoomJoinUrl || pageUrl) : pageUrl
 
   const local = whenIn(w.startsAt, w.timezone)
   // Second line: the guest's own time when their phone says where they are;
@@ -183,7 +185,7 @@ async function sendConfirmation(
     new Intl.DateTimeFormat("en-US", { timeZone: w.timezone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(w.startsAt) ===
     new Intl.DateTimeFormat("en-US", { timeZone: guest.tz, weekday: "short", hour: "numeric", minute: "2-digit" }).format(w.startsAt)
 
-  const linkBlock = w.zoomJoinUrl
+  const linkBlock = hasLink
     ? `<p style="text-align:center;margin:24px 0"><a href="${joinUrl}" style="background:#0369a1;color:#fff;padding:14px 32px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">Entrar al webinar</a></p>
        <p style="color:#64748b;font-size:13px;text-align:center">Guarda este correo — es tu enlace para entrar.</p>`
     : `<p style="color:#334155;line-height:1.6">Te enviamos el enlace para entrar por correo antes de que empiece.</p>`
@@ -199,7 +201,7 @@ async function sendConfirmation(
     </table>
     ${linkBlock}
     <p style="text-align:center;margin:18px 0"><a href="${calendarUrl(w, joinUrl)}" style="color:#0369a1;font-weight:bold">Agregar a mi calendario</a></p>
-    <p style="color:#334155;line-height:1.6">Te recordamos un día antes y una hora antes. Al final hay preguntas abiertas — esa parte no queda en la grabación.</p>
+    <p style="color:#334155;line-height:1.6">Te recordamos un día antes y una hora antes. ${w.autoVideoUrl ? "Es una presentación grabada de Catherine; durante la presentación, Catherine y su asistente Sofía responden tus preguntas en el chat en vivo." : "Al final hay preguntas abiertas — esa parte no queda en la grabación."}</p>
     ${await onDemandBlock(w, to.watchToken)}
     <p style="color:#64748b;font-size:12px;margin-top:26px;border-top:1px solid #e2e8f0;padding-top:14px">
       Catherine Gomez, Realtor · 305-283-0872<br/><a href="${BASE}" style="color:#64748b">catherinegomezrealtor.com</a>
@@ -317,7 +319,7 @@ export async function registerForWebinar(input: RegisterInput): Promise<Register
     ok: true,
     webinarTitle: webinar.title,
     startsAt: webinar.startsAt,
-    joinUrl: webinar.zoomJoinUrl,
+    joinUrl: webinar.autoVideoUrl ? personalJoinUrl(watchToken, `${BASE}/webinar/${webinar.slug}`) : webinar.zoomJoinUrl,
     alreadyRegistered: !!existing,
     confirmationSent,
   }

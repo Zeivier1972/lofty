@@ -3,6 +3,23 @@
 const { PrismaClient } = require("@prisma/client")
 
 const STMTS = [
+  // Automatic webinar room (recorded presentation + chat)
+  `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "autoVideoUrl" TEXT`,
+  `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "ctaAtMins" INTEGER`,
+  `CREATE TABLE IF NOT EXISTS "WebinarChat" (
+    "id" TEXT NOT NULL,
+    "webinarId" TEXT NOT NULL,
+    "registrationId" TEXT,
+    "author" TEXT NOT NULL,
+    "name" TEXT,
+    "text" TEXT NOT NULL,
+    "needsCatherine" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "WebinarChat_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "WebinarChat_webinarId_fkey" FOREIGN KEY ("webinarId") REFERENCES "Webinar"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "WebinarChat_webinarId_createdAt_idx" ON "WebinarChat"("webinarId", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "WebinarChat_registrationId_idx" ON "WebinarChat"("registrationId")`,
   // Copiloto de cierre (live call coaching in the dialer)
   `CREATE TABLE IF NOT EXISTS "CopilotSession" (
     "id" TEXT NOT NULL,

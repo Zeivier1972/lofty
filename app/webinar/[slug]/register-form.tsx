@@ -14,7 +14,19 @@ import { withCountry } from "@/lib/phone-country"
  * real checkbox rather than small print: an unchecked box means email
  * reminders only, not no reminders.
  */
-export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnown: boolean }) {
+export function RegisterForm({ slug, joinUrlKnown, brand = false, auto = false }: {
+  slug: string
+  joinUrlKnown: boolean
+  /** Webinar landing style: green button, "Quiero mi cupo gratis". */
+  brand?: boolean
+  /** Automatic session: the link goes to the room on the website, not Zoom. */
+  auto?: boolean
+}) {
+  const btn = brand
+    ? "w-full rounded-xl bg-[#135E4B] py-4 font-extrabold uppercase tracking-[0.12em] text-white shadow-lg shadow-[#135E4B]/25 transition-colors hover:bg-[#0E4A3B] disabled:opacity-60"
+    : "w-full rounded-xl bg-sky-700 py-3.5 font-bold text-white transition-colors hover:bg-sky-800 disabled:opacity-60"
+  const ring = brand ? "focus:ring-[#135E4B]" : "focus:ring-sky-500"
+  const where = auto ? "de la sala" : "de Zoom"
   const [firstName, setFirstName] = useState("")
   const [lastName, setLastName] = useState("")
   const [email, setEmail] = useState("")
@@ -95,7 +107,7 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
             value={firstName}
             onChange={e => setFirstName(e.target.value)}
             autoComplete="given-name"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+            className={"w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 " + ring}
           />
         </div>
         <div>
@@ -107,7 +119,7 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
             value={lastName}
             onChange={e => setLastName(e.target.value)}
             autoComplete="family-name"
-            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+            className={"w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 " + ring}
           />
         </div>
       </div>
@@ -123,7 +135,7 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
           value={email}
           onChange={e => setEmail(e.target.value)}
           autoComplete="email"
-          className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+          className={"w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 " + ring}
         />
       </div>
 
@@ -135,7 +147,7 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
           <PhoneCountrySelect
             value={country}
             onChange={setCountry}
-            className="rounded-xl border border-slate-300 bg-white px-2 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+            className={"rounded-xl border border-slate-300 bg-white px-2 py-2.5 text-sm outline-none focus:ring-2 " + ring}
           />
           <input
             id="wf-phone"
@@ -147,7 +159,7 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
             onChange={e => setPhone(e.target.value)}
             autoComplete="tel-national"
             placeholder={country === "+57" ? "300 000 0000" : ""}
-            className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+            className={"min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 " + ring}
           />
         </div>
       </div>
@@ -176,15 +188,15 @@ export function RegisterForm({ slug, joinUrlKnown }: { slug: string; joinUrlKnow
       <button
         type="submit"
         disabled={busy}
-        className="w-full rounded-xl bg-sky-700 py-3.5 font-bold text-white transition-colors hover:bg-sky-800 disabled:opacity-60"
+        className={btn}
       >
-        {busy ? "Registrando…" : "Reservar mi lugar — gratis"}
+        {busy ? "Registrando…" : brand ? "Quiero mi cupo gratis" : "Reservar mi lugar — gratis"}
       </button>
 
       <p className="text-center text-xs text-slate-400">
         {joinUrlKnown
-          ? "Recibes el enlace de Zoom al instante."
-          : "Te enviamos el enlace de Zoom por correo antes del evento."}
+          ? `Recibes el enlace ${where} al instante. Sin costo.`
+          : `Te enviamos el enlace ${where} por correo antes del evento. Sin costo.`}
       </p>
     </form>
   )

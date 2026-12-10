@@ -183,6 +183,21 @@ export async function sendEmail(opts: EmailOptions): Promise<boolean> {
         console.log(`[EMAIL BLOCKED — doNotEmail] ${addr}: "${opts.subject.slice(0, 60)}"`)
         return false
       }
+      // Bad Leads get no more automated mail (invites, alerts, campaigns).
+      // Catherine's own 1:1 emails are transactional and still go out.
+      if (!opts.transactional) {
+        const badLead = await prisma.contact.findFirst({
+          where: {
+            email: { equals: addr, mode: "insensitive" },
+            pipelineLeads: { some: { stage: { OR: [{ name: { equals: "Bad Leads", mode: "insensitive" } }, { name: { equals: "Bad Lead", mode: "insensitive" } }] } } },
+          },
+          select: { id: true },
+        })
+        if (badLead) {
+          console.log(`[EMAIL BLOCKED — Bad Lead] ${addr}: "${opts.subject.slice(0, 60)}"`)
+          return false
+        }
+      }
     }
   } catch { /* guard is best-effort — never break sending for everyone */ }
 

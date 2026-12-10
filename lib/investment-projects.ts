@@ -26,6 +26,8 @@ export type InvestmentProject = {
   /** 1200x630-ish social card, also the webinar page's default cover. */
   og: string
   hero: string
+  /** Four photos for the webinar page's gallery and step cards, already on disk. */
+  gallery?: string[]
 }
 
 export const INVESTMENT_PROJECTS: InvestmentProject[] = [
@@ -35,6 +37,7 @@ export const INVESTMENT_PROJECTS: InvestmentProject[] = [
     path: "/inversion/millenia-park",
     og: "/inversion/millenia-park/og.jpg",
     hero: "/inversion/millenia-park/hero.jpg",
+    gallery: ["/inversion/millenia-park/pool.jpg", "/inversion/millenia-park/gallery-1.jpg", "/inversion/millenia-park/gallery-2.jpg", "/inversion/millenia-park/gallery-3.jpg"],
   },
   {
     slug: "gz-tower",
@@ -42,6 +45,7 @@ export const INVESTMENT_PROJECTS: InvestmentProject[] = [
     path: "/inversion/gz-tower",
     og: "/inversion/gz-tower/og.jpg",
     hero: "/inversion/gz-tower/hero.jpg",
+    gallery: ["/inversion/gz-tower/aerial.jpg", "/inversion/gz-tower/lobby.jpg", "/inversion/gz-tower/residencia.jpg", "/inversion/gz-tower/spa.jpg"],
   },
   {
     // Lives at the root, not under /inversion — it predates that convention.
@@ -50,6 +54,7 @@ export const INVESTMENT_PROJECTS: InvestmentProject[] = [
     path: "/house-of-wellness",
     og: "/house-of-wellness/hero-brickell.jpg",
     hero: "/house-of-wellness/hero-brickell.jpg",
+    gallery: ["/house-of-wellness/piscina-aerea.jpg", "/house-of-wellness/spa-piscina.jpg", "/house-of-wellness/balcon-bahia.jpg", "/house-of-wellness/recamara-vista.jpg"],
   },
   {
     // Also at the root, like House of Wellness: it is the Meta ads landing page.
@@ -58,6 +63,7 @@ export const INVESTMENT_PROJECTS: InvestmentProject[] = [
     path: "/parkside",
     og: "/parkside/fachada-atardecer.jpg",
     hero: "/parkside/fachada-atardecer.jpg",
+    gallery: ["/parkside/piscina-azotea.jpg", "/parkside/lobby-lounge.jpg", "/parkside/sala-vista.jpg", "/parkside/recamara-vista.jpg"],
   },
   {
     slug: "domus",
@@ -65,6 +71,7 @@ export const INVESTMENT_PROJECTS: InvestmentProject[] = [
     path: "/domus",
     og: "/domus/aerea-bahia.jpg",
     hero: "/domus/aerea-bahia.jpg",
+    gallery: ["/domus/piscina-azotea.jpg", "/domus/flat-sala.jpg", "/domus/skyline-noche.jpg", "/domus/azotea-noche.jpg"],
   },
 ]
 

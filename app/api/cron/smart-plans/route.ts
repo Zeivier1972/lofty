@@ -7,6 +7,7 @@ import { sendEmail } from "@/lib/email"
 import { sendSMS, sendWhatsApp, toE164 } from "@/lib/sms"
 import { nextTextingWindow } from "@/lib/calling-hours"
 import { pickTwoTimes, offerQuestion, recordOffer, type OfferedSlot } from "@/lib/slot-offer"
+import { sweepBadLeads } from "@/lib/bad-lead"
 
 /**
  * When this contact can next receive an automated text, if not now.
@@ -52,6 +53,10 @@ export async function GET(req: Request) {
   }
 
   const now = new Date()
+
+  // Anyone sitting in Bad Leads (however they got there) gets their tasks,
+  // sequences, calls and Sofía shut off before this run sends anything.
+  const badLeadsRetired = await sweepBadLeads().catch(e => { console.error("[smart-plans] bad-lead sweep:", e); return 0 })
 
   const dueEnrollments = await prisma.smartPlanEnrollment.findMany({
     where: {
@@ -327,5 +332,5 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({ processed: results.length, results })
+  return NextResponse.json({ processed: results.length, badLeadsRetired, results })
 }

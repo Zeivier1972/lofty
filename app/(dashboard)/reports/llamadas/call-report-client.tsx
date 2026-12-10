@@ -70,6 +70,27 @@ function PeoplePanel({ b }: { b: Bucket }) {
   const people: Person[] = b.people?.[tab] || []
   const ids = people.map(p => p.contactId).slice(0, 300)
   const label = `${tab === "answered" ? "Contestaron" : "No contestaron"} — ${b.key}`
+  const [downloading, setDownloading] = useState(false)
+  async function downloadList() {
+    setDownloading(true)
+    try {
+      const r = await fetch("/api/reports/calls/people", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label, people: people.map(p => ({ contactId: p.contactId, interest: p.interest })) }),
+      })
+      if (!r.ok) return
+      const blob = await r.blob()
+      const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "")?.[1] || "lista.csv"
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url; a.download = name
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } finally {
+      setDownloading(false)
+    }
+  }
   return (
     <div className="rounded-lg bg-gray-50 p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -90,6 +111,11 @@ function PeoplePanel({ b }: { b: Bucket }) {
               className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">
               <PhoneCall className="h-3.5 w-3.5" /> Llamar a todos
             </Link>
+            <button type="button" onClick={downloadList} disabled={downloading}
+              title="Descarga esta lista (una fila por persona) para subirla a Facebook, Mailchimp u otra herramienta"
+              className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50">
+              {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Descargar lista
+            </button>
           </div>
         )}
       </div>

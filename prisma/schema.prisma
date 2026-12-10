@@ -1309,8 +1309,18 @@ model Webinar {
   /// days before. "[]" = no automatic invitation.
   autoInviteTags String  @default("[]")
 
+  /// Automatic session: instead of a Zoom meeting, the room on the website
+  /// (/webinar/<slug>/sala) plays this recording at startsAt, the same moment
+  /// for everyone, with Sofía answering the chat. Null = a live Zoom session.
+  /// Copied to next week's session with the rest of the series.
+  autoVideoUrl  String?
+  /// Minute of the recording at which the "book a call" button appears.
+  /// Null = at 75% of the duration.
+  ctaAtMins     Int?
+
   coverImageUrl String?
   registrations WebinarRegistration[]
+  chat          WebinarChat[]
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
@@ -1322,6 +1332,27 @@ model Webinar {
 /// actually did. The attendance fields are the point — "registered" is a vanity
 /// number, while "joined and stayed past 60%" is a buying signal worth routing
 /// on.
+/// Chat in the automatic room. Each attendee sees their own questions and the
+/// answers to them, plus Catherine's messages to everyone (registrationId
+/// null), so a quiet room never looks empty and nobody reads someone else's
+/// question about their credit.
+model WebinarChat {
+  id             String   @id @default(cuid())
+  webinar        Webinar  @relation(fields: [webinarId], references: [id], onDelete: Cascade)
+  webinarId      String
+  registrationId String?
+  /// guest | sofia | catherine
+  author         String
+  name           String?
+  text           String
+  /// Sofía handed this question to Catherine and she has not answered yet.
+  needsCatherine Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@index([webinarId, createdAt])
+  @@index([registrationId])
+}
+
 model WebinarRegistration {
   id        String   @id @default(cuid())
   webinar   Webinar  @relation(fields: [webinarId], references: [id], onDelete: Cascade)

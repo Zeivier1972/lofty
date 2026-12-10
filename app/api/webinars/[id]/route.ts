@@ -8,6 +8,7 @@ import { deleteMeeting } from "@/lib/zoom"
 import { sendEmail, wrapEmail } from "@/lib/email"
 import { parseTags } from "@/lib/webinar-invite"
 import { slugify } from "@/lib/webinar-recurrence"
+import { parseRoomVideo, ROOM_VIDEO_HELP } from "@/lib/webinar-room"
 
 const BASE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -101,6 +102,20 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
   if (body.autoInviteTags !== undefined) data.autoInviteTags = JSON.stringify(parseTags(body.autoInviteTags))
 
+  // Automatic session on/off. Empty = back to a live Zoom session.
+  let goingAuto = false
+  if (body.autoVideoUrl !== undefined) {
+    const url = String(body.autoVideoUrl || "").trim()
+    if (url && !parseRoomVideo(url)) {
+      return NextResponse.json({ error: `Ese enlace de video no se puede reproducir en la sala. ${ROOM_VIDEO_HELP}` }, { status: 400 })
+    }
+    data.autoVideoUrl = url || null
+    goingAuto = !!url
+  }
+  if (body.ctaAtMins !== undefined) {
+    data.ctaAtMins = body.ctaAtMins === null || body.ctaAtMins === "" ? null : Math.max(0, Math.min(480, Math.round(Number(body.ctaAtMins)) || 0))
+  }
+
   // Moving the date or the length: only for a session that hasn't happened.
   let moved = false
   if (body.startsAt !== undefined || body.durationMins !== undefined) {
@@ -122,7 +137,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   // The Zoom meeting was booked for the old time: delete it and let the
   // reminder job book a fresh one (3 days before the new time). Same on cancel.
-  if ((moved || cancelling) && current.zoomMeetingId) {
+  // Same when the session becomes automatic: the room replaces the meeting.
+  if ((moved || cancelling || goingAuto) && current.zoomMeetingId) {
     const del = await deleteMeeting(current.zoomMeetingId)
     if (!del.ok) console.warn(`[webinars] Zoom delete failed for ${params.id}: ${del.error}`)
     data.zoomMeetingId = null
