@@ -188,7 +188,11 @@ export function RoomClient(p: Props) {
         playerVars: { start: Math.floor(expected()), autoplay: 1, controls: 0, disablekb: 1, rel: 0, modestbranding: 1, playsinline: 1, fs: 1 },
         events: {
           onReady: (e: any) => { e.target.seekTo(expected(), true); e.target.playVideo() },
-          onStateChange: (e: any) => { if (e.data === YT.PlayerState.ENDED) setVideoEnded(true) },
+          onStateChange: (e: any) => {
+            if (e.data === YT.PlayerState.ENDED) setVideoEnded(true)
+            // It is a live session: a pause (a tap on the video) resumes at once, on the live second.
+            if (e.data === YT.PlayerState.PAUSED) { e.target.seekTo(expected(), true); e.target.playVideo() }
+          },
         },
       })
     })
@@ -208,8 +212,11 @@ export function RoomClient(p: Props) {
     if (v.readyState >= 1) go()
     else v.addEventListener("loadedmetadata", go, { once: true })
     const onEnd = () => setVideoEnded(true)
+    // It is a live session: a pause resumes at once, on the live second.
+    const onPause = () => { if (v.ended) return; try { v.currentTime = expected() } catch {} v.play().catch(() => {}) }
     v.addEventListener("ended", onEnd)
-    return () => v.removeEventListener("ended", onEnd)
+    v.addEventListener("pause", onPause)
+    return () => { v.removeEventListener("ended", onEnd); v.removeEventListener("pause", onPause) }
   }, [joined, phase, simStart]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep everyone on the same second: if the player drifts (buffering, a
@@ -221,6 +228,7 @@ export function RoomClient(p: Props) {
       if (p.video.kind === "youtube" && ytRef.current?.getCurrentTime) {
         const at = ytRef.current.getCurrentTime()
         if (Math.abs(at - want) > MAX_DRIFT_SECS) ytRef.current.seekTo(want, true)
+        if (ytRef.current.getPlayerState?.() === 2) ytRef.current.playVideo()
       } else if (p.video.kind === "video" && videoRef.current) {
         const v = videoRef.current
         if (Math.abs(v.currentTime - want) > MAX_DRIFT_SECS) { try { v.currentTime = want } catch {} }
