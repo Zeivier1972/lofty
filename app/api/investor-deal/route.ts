@@ -4,22 +4,23 @@ export const maxDuration = 300
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
-import { weekKeyFor, getWeekState, buildWeeklyDeal, swapPick, dropPick, type Strategy } from "@/lib/investor-deal"
-import { sendPreview, sendApprovedWeek } from "@/lib/investor-deal-send"
+import { weekKeyFor, getWeekState, buildWeeklyDeal, swapPick, dropPick, restorePick, type Strategy } from "@/lib/investor-deal"
+import { sendPreview, sendApprovedWeek, audienceCounts } from "@/lib/investor-deal-send"
 
 // Catherine's review of the investor email (CRM page /oferta-semanal).
 // GET  → this week's picks + status.
-// POST { action: "note", note } | { action: "swap", slot, key } | { action: "drop", slot }
+// POST { action: "note", note } | { action: "swap", slot, key } | { action: "drop", slot } | { action: "restore", slot, key }
 //      | { action: "preview" } (email me the preview again) | { action: "rebuild" }
-//      | { action: "approve", note? } → approves and sends to subscribers.
+//      | { action: "approve", note?, includeCrm? } → approves and sends to subscribers
+//        (+ the CRM's investor leads when includeCrm), in the background.
 
 async function payload(weekKey: string) {
-  const [state, subscribers, cfg] = await Promise.all([
+  const [state, counts, cfg] = await Promise.all([
     getWeekState(weekKey),
-    prisma.savedSearch.count({ where: { isActive: true, alertType: "INVESTOR_DEAL", contact: { isArchived: false } } }).catch(() => 0),
+    audienceCounts(),
     prisma.aIConfig.findFirst({ select: { realtorEmail: true } }).catch(() => null),
   ])
-  return { weekKey, state, subscribers, previewEmail: cfg?.realtorEmail || null }
+  return { weekKey, state, subscribers: counts.subscribers, crmInvestors: counts.crmInvestors, previewEmail: cfg?.realtorEmail || null }
 }
 
 export async function GET() {
@@ -59,6 +60,9 @@ export async function POST(req: Request) {
     case "drop":
       await dropPick(weekKey, slot)
       break
+    case "restore":
+      await restorePick(weekKey, slot, String(body.key || ""))
+      break
     case "preview": {
       const s = await getWeekState(weekKey)
       if (s) await sendPreview(s, log)
@@ -72,8 +76,11 @@ export async function POST(req: Request) {
         data: { status: "APPROVED", approvedAt: new Date(), ...(note !== undefined ? { note: note.trim() || null } : {}) },
       })
       if (!upd.count) return NextResponse.json({ error: "Ya estaba aprobada." }, { status: 409 })
-      const r = await sendApprovedWeek(weekKey, log)
-      return NextResponse.json({ ...(await payload(weekKey)), emailed: r.emailed, skipped: r.skipped, log })
+      // Can be hundreds of emails: send in the background, the page polls the status.
+      sendApprovedWeek(weekKey, [], { includeCrm: body.includeCrm === true })
+        .catch(e => console.error("[investor-deal] send:", e))
+      await new Promise(r => setTimeout(r, 300))
+      return NextResponse.json({ ...(await payload(weekKey)), sending: true, log })
     }
     default:
       return NextResponse.json({ error: "Acción desconocida" }, { status: 400 })

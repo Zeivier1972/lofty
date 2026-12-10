@@ -1,3 +1,4 @@
+import { getInstagramToken } from "@/lib/instagram-token"
 import { prisma } from "@/lib/prisma"
 import { searchIdxListings } from "@/lib/bridge"
 
@@ -166,7 +167,7 @@ async function checkEmailVolume(): Promise<CheckResult> {
 async function checkInstagram(): Promise<CheckResult> {
   const t = Date.now()
   const name = "Instagram (DMs / comentarios)"
-  const token = process.env.INSTAGRAM_ACCESS_TOKEN
+  const token = await getInstagramToken()
   if (!token) {
     return { name, ok: false, detail: "INSTAGRAM_ACCESS_TOKEN no configurado", ms: 0, critical: true }
   }

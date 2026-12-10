@@ -1429,3 +1429,47 @@ model PersonalVideo {
   @@index([status])
   @@index([contactId])
 }
+
+
+// ─── Copiloto de cierre (live call coaching in the dialer) ────────────────────
+// One session per dialer call where the agent turned the Copiloto on. Twilio's
+// live transcription posts each finished phrase to /api/copilot/events; the
+// suggestion cards are written by Claude and shown only to the agent.
+model CopilotSession {
+  id               String   @id @default(cuid())
+  token            String
+  callSid          String?
+  transcriptionSid String?
+  contactId        String?
+  dialerCallId     String?
+  userId           String?
+  status           String   @default("ACTIVE") // ACTIVE | ENDED | ERROR
+  error            String?
+  summary          String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([callSid])
+}
+
+model CopilotLine {
+  id        String   @id @default(cuid())
+  sessionId String
+  who       String // agent | client
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+}
+
+model CopilotCard {
+  id        String   @id @default(cuid())
+  sessionId String
+  kind      String // objection | step
+  data      String // JSON
+  liked     Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+  @@index([liked])
+}

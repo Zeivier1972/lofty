@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { cn, formatPhone, normalizePhone } from "@/lib/utils"
 import HelpPanel from "@/components/help-panel"
+import CopilotPanel from "./copilot-panel"
 
 interface Contact {
   id: string
@@ -1337,6 +1338,16 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
                     </button>
                   )}
                 </div>
+
+                {currentContact?.phone && (
+                  <CopilotPanel
+                    callStatus={callStatus}
+                    getCallSid={() => activeBrowserCallRef.current?.parameters?.CallSid || null}
+                    contactId={currentContact.id}
+                    contactName={`${currentContact.firstName || ""} ${currentContact.lastName || ""}`.trim()}
+                    dialerCallId={activeCallId}
+                  />
+                )}
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-8 text-center">

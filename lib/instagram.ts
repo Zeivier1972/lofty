@@ -1,11 +1,11 @@
 // Instagram API with Instagram Login — tokens start with "IGAA" and use graph.instagram.com
 import { prisma } from "@/lib/prisma"
+import { getInstagramToken } from "@/lib/instagram-token"
 
 const IG_API = "https://graph.instagram.com/v23.0"
 
-function getToken() {
-  return process.env.INSTAGRAM_ACCESS_TOKEN
-}
+// Env token, or the auto-refreshed copy of it (lib/instagram-token.ts).
+const getToken = getInstagramToken
 
 /**
  * Save one Instagram DM (in or out) so it shows in Mensajes. Never throws —
@@ -45,7 +45,7 @@ export async function sendInstagramDM(igUserId: string, text: string, opts: { us
 }
 
 async function sendInstagramDMRaw(igUserId: string, text: string): Promise<boolean> {
-  const token = getToken()
+  const token = await getToken()
   if (!token) {
     console.warn("[INSTAGRAM] INSTAGRAM_ACCESS_TOKEN not set")
     return false
@@ -76,7 +76,7 @@ async function sendInstagramDMRaw(igUserId: string, text: string): Promise<boole
 
 // The sender's display name and @username (Instagram API with Instagram Login).
 export async function getInstagramUserProfile(igUserId: string): Promise<{ name: string; username: string } | null> {
-  const token = getToken()
+  const token = await getToken()
   if (!token) return null
   try {
     const res = await fetch(`${IG_API}/${igUserId}?fields=name,username`, {
@@ -95,7 +95,7 @@ export async function sendInstagramDMWithQuickReplies(
   text: string,
   quickReplies: QuickReply[],
 ): Promise<boolean> {
-  const token = getToken()
+  const token = await getToken()
   if (!token) return false
   try {
     const res = await fetch(`${IG_API}/me/messages`, {
@@ -126,7 +126,7 @@ export async function sendInstagramDMWithQuickReplies(
 
 // Private reply to a comment (sends a DM to the commenter, allowed even if they never DM'd us)
 export async function replyToComment(commentId: string, text: string): Promise<boolean> {
-  const token = getToken()
+  const token = await getToken()
   if (!token) return false
   try {
     const res = await fetch(`${IG_API}/me/messages`, {
@@ -155,7 +155,7 @@ export async function replyToComment(commentId: string, text: string): Promise<b
 // Public reply under a comment (visible on the post). Used for the short
 // "check your DMs" note — the greeting itself goes by private reply above.
 export async function publicReplyToComment(commentId: string, text: string): Promise<boolean> {
-  const token = getToken()
+  const token = await getToken()
   if (!token) return false
   try {
     const res = await fetch(`${IG_API}/${commentId}/replies`, {
@@ -232,7 +232,7 @@ export function parseIntent(text: string): string | null {
 
 /** Caption of one of our own Instagram media (for context-aware comment replies). */
 export async function getInstagramMediaCaption(mediaId: string): Promise<string | null> {
-  const token = getToken()
+  const token = await getToken()
   if (!token || !mediaId) return null
   try {
     const res = await fetch(`${IG_API}/${mediaId}?fields=caption`, { headers: { Authorization: `Bearer ${token}` } })
