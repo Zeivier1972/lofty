@@ -127,7 +127,7 @@ export function RoomClient(p: Props) {
     const a = musicRef.current
     if (!a || !musicSrc) return
     if (musicOn) { stopMusic(); return }
-    a.volume = 0.85
+    a.volume = 0.6
     a.play().then(() => setMusicOn(true)).catch(() => setMusicOn(false))
   }
 
