@@ -5,6 +5,7 @@ import { RegisterForm } from "../register-form"
 import { RoomClient } from "./room-client"
 import { parseRoomVideo, ctaAtSecs } from "@/lib/webinar-room"
 import { auth } from "@/lib/auth"
+import { playfairWebinar, montserratWebinar } from "@/app/fonts"
 
 export const dynamic = "force-dynamic"
 
@@ -47,18 +48,26 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
 
   if ((!valid && !preview) || !video) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-10">
-        <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6">
-          <h1 className="text-xl font-bold text-slate-900">{w.title}</h1>
-          <p className="mt-1 text-sm capitalize text-slate-600">{when} · hora de Miami</p>
-          {!video ? (
-            <p className="mt-4 text-sm text-slate-700">La sala no está disponible en este momento. Escríbele a Catherine al 305-283-0872.</p>
-          ) : (
-            <>
-              <p className="mt-4 text-sm text-slate-700">Para entrar a la sala, regístrate gratis. Te damos tu enlace personal enseguida y te lo enviamos por correo.</p>
-              <div className="mt-4"><RegisterForm slug={w.slug} joinUrlKnown /></div>
-            </>
-          )}
+      <main className={`${playfairWebinar.variable} ${montserratWebinar.variable} min-h-screen bg-[#FAF7F0] px-4 py-10 [font-family:var(--wb-sans)]`}>
+        <div className="mx-auto max-w-md overflow-hidden rounded-3xl border-t-[6px] border-[#135E4B] bg-white shadow-2xl shadow-black/10">
+          <div className="bg-black px-6 py-7 text-center text-white">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-white/85">Sala del webinar</p>
+            <h1 className="mt-2 text-2xl font-extrabold leading-tight">{w.title}</h1>
+          </div>
+          <div className="p-6">
+            <div className="mb-5 rounded-2xl bg-[#F3E9DD] px-4 py-4 text-center">
+              <p className="font-extrabold first-letter:uppercase">{when}</p>
+              <p className="text-sm font-semibold text-[#3D3A35]">hora de Miami · presentación grabada con chat en vivo</p>
+            </div>
+            {!video ? (
+              <p className="text-sm text-slate-700">La sala no está disponible en este momento. Escríbele a Catherine al 305-283-0872.</p>
+            ) : (
+              <>
+                <p className="mb-4 text-[#3D3A35]">Para entrar a la sala, regístrate gratis. Te damos tu enlace personal enseguida y te lo enviamos por correo.</p>
+                <RegisterForm slug={w.slug} joinUrlKnown brand auto />
+              </>
+            )}
+          </div>
         </div>
       </main>
     )
