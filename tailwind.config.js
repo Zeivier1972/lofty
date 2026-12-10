@@ -91,6 +91,9 @@ module.exports = {
         "slide-in-right": {
           from: { transform: "translateX(100%)" },
           to: { transform: "translateX(0)" },
+        },        roomzoom: {
+          from: { transform: "scale(1)" },
+          to: { transform: "scale(1.08)" },
         },
       },
       animation: {
@@ -98,6 +101,7 @@ module.exports = {
         "accordion-up": "accordion-up 0.2s ease-out",
         "fade-in": "fade-in 0.3s ease-out",
         "slide-in-right": "slide-in-right 0.3s ease-out",
+        roomzoom: "roomzoom 30s ease-in-out infinite alternate",
       },
     },
   },

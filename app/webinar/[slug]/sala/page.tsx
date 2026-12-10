@@ -6,6 +6,7 @@ import { RoomClient } from "./room-client"
 import { parseRoomVideo, ctaAtSecs } from "@/lib/webinar-room"
 import { auth } from "@/lib/auth"
 import { playfairWebinar, montserratWebinar } from "@/app/fonts"
+import { findProject } from "@/lib/investment-projects"
 
 export const dynamic = "force-dynamic"
 
@@ -24,7 +25,7 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
     where: { slug: params.slug },
     select: {
       id: true, slug: true, title: true, startsAt: true, durationMins: true, timezone: true, status: true,
-      autoVideoUrl: true, ctaAtMins: true, replayUrl: true, liveQaUrl: true,
+      autoVideoUrl: true, ctaAtMins: true, replayUrl: true, liveQaUrl: true, projectSlug: true, coverImageUrl: true,
     },
   })
   if (!w) notFound()
@@ -73,6 +74,15 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
     )
   }
 
+  const project = findProject(w.projectSlug)
+  const projectName = project?.name.split(" — ")[0] || ""
+  const cover = project?.hero || w.coverImageUrl || null
+  const learn = [
+    `${projectName ? `${projectName}: ` : "El proyecto: "}ubicación, precios por unidad y plan de pagos.`,
+    "Los números: renta estimada, gastos y el retorno después de gastos.",
+    "Cómo compra un extranjero en Florida: pasaporte, ITIN, financiamiento y cierre.",
+  ]
+
   return (
     <RoomClient
       slug={w.slug}
@@ -89,6 +99,8 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
       serverNow={Date.now()}
       bookUrl="/book"
       liveQaUrl={w.liveQaUrl}
+      cover={cover}
+      learn={learn}
       replayUrl={`/webinar/${w.slug}/replay?w=${encodeURIComponent(token)}`}
     />
   )
