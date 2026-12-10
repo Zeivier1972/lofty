@@ -4,6 +4,8 @@ import Link from "next/link"
 import { prisma } from "@/lib/prisma"
 import { RegisterForm } from "./register-form"
 import { findProject } from "@/lib/investment-projects"
+import { playfairWebinar, montserratWebinar } from "@/app/fonts"
+import { Countdown, StickyCta } from "./landing-client"
 
 export const dynamic = "force-dynamic"
 
@@ -133,6 +135,35 @@ function faqsFor(w: { title: string; durationMins: number; autoVideoUrl?: string
 
 /* ------------------------------------------------------------------ page --- */
 
+const GREEN = "#135E4B"
+
+/** "jue 17 dic", "7:00 p. m." and the calendar-chip parts, in a time zone. */
+function dateParts(d: Date, timeZone: string) {
+  const get = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("es-CO", { timeZone, ...o }).format(d).replace(".", "")
+  const weekday = get({ weekday: "short" })
+  const day = get({ day: "numeric" })
+  const month = get({ month: "short" })
+  const time = new Intl.DateTimeFormat("es-CO", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(d)
+  return { weekday, day, month, time }
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** Black circle with a white check, as in the reference style. */
+function Check() {
+  return (
+    <span aria-hidden className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black text-white">
+      <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3"><path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </span>
+  )
+}
+
+function Eyebrow({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
+  return (
+    <p className={`text-[13px] font-bold uppercase tracking-[0.3em] ${light ? "text-[#D9CBB3]" : "text-[#6B6255]"}`}>{children}</p>
+  )
+}
+
 export default async function WebinarPage({ params }: { params: { slug: string } }) {
   const w = await getWebinar(params.slug)
   if (!w) notFound()
@@ -141,11 +172,21 @@ export default async function WebinarPage({ params }: { params: { slug: string }
   const { local, bogota, sameClock } = timesFor(w.startsAt, w.timezone)
   const faqs = faqsFor(w)
   const project = findProject(w.projectSlug)
+  const projectName = project ? project.name.split(" — ")[0] : null
   // The project's own photography is a far better cover than a generic card,
-  // and it is already on disk under /public/inversion.
-  const cover = w.coverImageUrl || project?.hero || null
+  // and it is already on disk under /public.
+  const cover = w.coverImageUrl || project?.hero || OG_FALLBACK
+  const gallery = project?.gallery?.length ? project.gallery : []
   const isPast = w.status === "ENDED" || w.startsAt.getTime() < Date.now()
   const endsAt = new Date(w.startsAt.getTime() + w.durationMins * 60000)
+  const auto = !!w.autoVideoUrl
+  const how = auto ? "Presentación grabada con chat en vivo" : "En vivo por Zoom"
+
+  const mia = dateParts(w.startsAt, w.timezone)
+  const col = dateParts(w.startsAt, "America/Bogota")
+  const tzLabel = w.timezone === "America/Bogota" ? "COL" : "Miami"
+  const shortWhen = `${cap(mia.weekday)} ${mia.day} ${mia.month} · ${mia.time} ${tzLabel}`
+  const longDate = cap(local.replace(/,?\s*\d{1,2}:\d{2}.*$/, ""))
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -163,7 +204,7 @@ export default async function WebinarPage({ params }: { params: { slug: string }
         inLanguage: w.language === "en" ? "en" : "es",
         url: pageUrl,
         location: { "@type": "VirtualLocation", url: pageUrl },
-        image: [w.coverImageUrl || OG_FALLBACK],
+        image: [cover.startsWith("http") ? cover : `${BASE}${cover}`],
         offers: {
           "@type": "Offer",
           price: 0,
@@ -186,126 +227,254 @@ export default async function WebinarPage({ params }: { params: { slug: string }
     ],
   }
 
+  const learn = [
+    ["El proyecto completo:", `${projectName ? `${projectName}: ` : ""}ubicación, precios por unidad y plan de pagos.`],
+    ["Los números reales:", "renta estimada, gastos y el retorno después de gastos, no antes."],
+    ["Cómo compra un extranjero en Florida:", "pasaporte, ITIN, financiamiento y cierre."],
+    ["Tus preguntas,", auto ? "respondidas en el chat durante la presentación." : "respondidas en vivo al final."],
+  ]
+
+  const forYou = [
+    ["Vives fuera de Estados Unidos", "y quieres una propiedad en Florida, a tu nombre y en dólares."],
+    ["Quieres ver los números", "antes de decidir: cuánto necesitas, cuándo y qué puedes esperar de renta."],
+    ["Te interesa comprar en un proyecto nuevo", "pero no quieres firmar a ciegas."],
+    ["Quieres resolver tus dudas", "con una realtor en Miami, en español."],
+  ]
+
+  const steps = [
+    { t: "Te registras gratis", d: "Dejas tu correo y tu WhatsApp. Te llega la confirmación y te recordamos un día antes y una hora antes." },
+    { t: auto ? "Ves la presentación" : "Te conectas en vivo", d: auto
+        ? `${cap(mia.weekday)} ${mia.day} de ${mia.month} a las ${mia.time} empieza para todos al mismo tiempo. Escribes tus preguntas en el chat y te respondemos ahí mismo.`
+        : `${cap(mia.weekday)} ${mia.day} de ${mia.month} a las ${mia.time} por Zoom. Al final hay preguntas abiertas.` },
+    { t: "Agendas tu cita, si quieres", d: "Si un proyecto te interesa, reservas una llamada de 20 minutos con Catherine para ver tu caso. Si no, no pasa nada." },
+  ]
+  const stepImgs = gallery.length >= 3 ? gallery.slice(0, 3) : [cover, cover, cover]
+
+  const Cta = ({ label: given }: { label?: string }) => {
+    const label = isPast ? (w.replayUrl ? "Ver la grabación" : "Avísame del próximo") : given || "Quiero mi cupo gratis"
+    return (
+    <a href="#registro" className="block rounded-xl py-5 text-center font-extrabold uppercase tracking-[0.14em] text-white shadow-xl shadow-black/20 hover:brightness-110" style={{ background: GREEN }}>
+      {label}
+    </a>
+  )}
+  const ctaNote = auto ? "Gratis · En este sitio web · El enlace llega a tu correo" : "Gratis · En vivo por Zoom · El enlace llega a tu correo"
+
   return (
-    <main className="min-h-screen bg-slate-50">
+    <main className={`${playfairWebinar.variable} ${montserratWebinar.variable} min-h-screen bg-[#FAF7F0] pb-36 text-black [font-family:var(--wb-sans)]`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:py-16">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-5">
-          {/* ── Pitch ── */}
-          <div className="lg:col-span-3">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-sky-700">
-              Webinar en vivo · Gratis
-            </p>
-            <h1 className="mt-3 text-3xl font-black leading-tight text-slate-900 sm:text-4xl">
-              {w.title}
-            </h1>
+      {/* ── Hero ── */}
+      <header className="relative isolate overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={cover} alt={projectName ? `${projectName}, el proyecto del webinar` : `Miami, ${w.title}`} className="absolute inset-0 -z-10 h-full w-full object-cover" loading="eager" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-b from-black/55 via-black/35 to-black/70" />
+        <div className="mx-auto max-w-3xl px-5 pb-14 pt-10 sm:pb-20 sm:pt-14">
+          <p className="inline-block border border-white/70 px-3 py-1.5 text-[15px] tracking-[0.25em] text-white [font-family:var(--wb-serif)]">
+            CATHERINE GOMEZ <span className="block text-[8px] tracking-[0.4em] text-white/80">REALTOR · MIAMI</span>
+          </p>
+          <p className="mt-10 text-xs font-bold uppercase leading-relaxed tracking-[0.3em] text-white sm:text-sm">
+            Webinar {auto ? "" : "en vivo "}· Gratis · {longDate}
+          </p>
+          <h1 className="mt-4 text-[44px] font-bold leading-[1.02] text-white [font-family:var(--wb-serif)] sm:text-7xl">
+            {w.title}
+          </h1>
+          {projectName && (
+            <p className="mt-4 text-3xl italic text-[#9FE0C8] [font-family:var(--wb-serif)] sm:text-4xl">{projectName}</p>
+          )}
+        </div>
+      </header>
 
-            {cover && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={cover}
-                alt={project ? `${project.name} — el proyecto del webinar` : w.title}
-                className="mt-5 aspect-[16/9] w-full rounded-2xl border border-slate-200 object-cover"
-                loading="eager"
-              />
-            )}
+      {/* ── Headline + signup ── */}
+      <section className="mx-auto max-w-xl px-5 pt-10">
+        <p className="inline-block rounded-full bg-black px-6 py-3 text-xs font-bold uppercase leading-relaxed tracking-[0.25em] text-white">
+          Gratis · En español · Con registro
+        </p>
+        <p className="mt-7 text-[40px] font-extrabold leading-[1.08] tracking-tight sm:text-5xl">
+          Conoce los números completos{" "}
+          <span className="box-decoration-clone px-2 text-white" style={{ background: GREEN }}>antes de decidir.</span>
+        </p>
+        <p className="mt-6 text-lg leading-relaxed text-[#3D3A35]">{w.description}</p>
+        {project && (
+          <p className="mt-4">
+            <Link href={project.path} className="font-semibold underline" style={{ color: GREEN }}>
+              Ver los números de {projectName} antes del webinar →
+            </Link>
+          </p>
+        )}
 
-            <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4">
-              <p className="text-sm font-semibold capitalize text-slate-900">{local}</p>
-              <p className="text-xs text-slate-500">hora de Miami</p>
-              {!sameClock && (
-                <>
-                  <p className="mt-2 text-sm font-semibold capitalize text-slate-900">{bogota}</p>
-                  <p className="text-xs text-slate-500">hora de Colombia</p>
-                </>
-              )}
-              <p className="mt-2 text-xs text-slate-500">Duración: ~{w.durationMins} minutos · {w.autoVideoUrl ? "presentación grabada con chat en vivo, en este sitio web" : "por Zoom"}</p>
-            </div>
-
-            <p className="mt-6 text-base leading-relaxed text-slate-700">{w.description}</p>
-
-            {project && (
-              <p className="mt-4 text-sm">
-                <Link href={project.path} className="font-semibold text-sky-700 underline">
-                  Ver los números de {project.name.split(" — ")[0]} antes del webinar →
-                </Link>
-              </p>
-            )}
-
-            <h2 className="mt-10 text-xl font-bold text-slate-900">Qué vas a ver</h2>
-            <ul className="mt-3 space-y-2 text-sm text-slate-700">
-              <li>• El proyecto completo: ubicación, precios por unidad y plan de pagos.</li>
-              <li>• Los números reales de inversión — renta estimada, gastos, y el retorno después de gastos, no antes.</li>
-              <li>• Cómo compra un extranjero en Florida: pasaporte, ITIN, financiamiento y cierre.</li>
-              <li>• Preguntas abiertas al final, en vivo.</li>
-            </ul>
+        <div id="registro" className="mt-10 scroll-mt-4 overflow-hidden rounded-3xl border-t-[6px] bg-white shadow-2xl shadow-black/10" style={{ borderTopColor: GREEN }}>
+          <div className="bg-black px-6 py-7 text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-white/85">{isPast ? "Este webinar ya pasó" : auto ? "Webinar gratis" : "Webinar en vivo"}</p>
+            <h2 className="mt-2 text-4xl font-extrabold leading-tight text-white">{isPast ? (w.replayUrl ? "Mira la grabación" : "Avísame del próximo") : "Quiero mi cupo gratis"}</h2>
           </div>
+          <div className="p-6">
+            {!isPast && (
+              <div className="mb-6 rounded-2xl bg-[#F3E9DD] px-4 py-5 text-center">
+                <p className="text-lg font-extrabold leading-snug">{cap(local)}</p>
+                <p className="font-extrabold">hora de Miami</p>
+                {!sameClock && <p className="mt-1 text-sm font-semibold text-[#3D3A35]">{cap(bogota)} hora de Colombia</p>}
+                <p className="mb-3 mt-1 text-sm font-semibold text-[#3D3A35]">{how}</p>
+                <Countdown startsAt={w.startsAt.toISOString()} />
+              </div>
+            )}
+            {isPast && w.replayUrl ? (
+              <div className="text-center">
+                <p className="text-[#3D3A35]">La grabación está disponible.</p>
+                <Link href={`/webinar/${w.slug}/replay`} className="mt-4 block rounded-xl py-4 font-extrabold uppercase tracking-[0.12em] text-white" style={{ background: GREEN }}>
+                  Ver la grabación
+                </Link>
+              </div>
+            ) : (
+              <>
+                {isPast && <p className="mb-4 text-center text-[#3D3A35]">Déjanos tus datos y te avisamos del próximo, con la grabación de este.</p>}
+                <RegisterForm slug={w.slug} joinUrlKnown={!isPast && !!(w.zoomJoinUrl || w.autoVideoUrl)} brand auto={auto} />
+              </>
+            )}
+          </div>
+        </div>
+      </section>
 
-          {/* ── Signup ── */}
-          <aside className="lg:col-span-2">
-            <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              {isPast ? (
-                <div className="text-center">
-                  <h2 className="text-lg font-bold text-slate-900">Este webinar ya pasó</h2>
-                  {w.replayUrl ? (
-                    <>
-                      <p className="mt-2 text-sm text-slate-600">La grabación está disponible.</p>
-                      <Link
-                        href={`/webinar/${w.slug}/replay`}
-                        className="mt-4 inline-block rounded-xl bg-sky-700 px-6 py-3 font-semibold text-white hover:bg-sky-800"
-                      >
-                        Ver la grabación →
-                      </Link>
-                    </>
-                  ) : (
-                    <>
-                      <p className="mt-2 text-sm text-slate-600">
-                        Déjanos tu correo y te avisamos del próximo, con la grabación de este.
-                      </p>
-                      <div className="mt-4 text-left">
-                        <RegisterForm slug={w.slug} joinUrlKnown={false} />
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <h2 className="text-lg font-bold text-slate-900">Reserva tu lugar</h2>
-                  <p className="mb-4 mt-1 text-sm text-slate-600">
-                    Gratis. Te enviamos el enlace y dos recordatorios.
-                  </p>
-                  <RegisterForm slug={w.slug} joinUrlKnown={!!(w.zoomJoinUrl || w.autoVideoUrl)} />
-                </>
-              )}
-            </div>
-          </aside>
+      {/* ── What you'll learn ── */}
+      <section className="mx-auto max-w-xl px-5 pt-14">
+        <Eyebrow>En el webinar vas a saber:</Eyebrow>
+        <ul className="mt-6 space-y-6">
+          {learn.map(([b, t]) => (
+            <li key={b} className="flex gap-4 text-xl leading-snug"><Check /><span><strong className="font-extrabold">{b}</strong> <span className="text-[#3D3A35]">{t}</span></span></li>
+          ))}
+        </ul>
+      </section>
+
+      {/* ── Date + host ── */}
+      <section className="mx-auto max-w-xl space-y-5 px-5 pt-14">
+        <div className="flex items-center gap-5 rounded-3xl border-2 border-black bg-white p-5">
+          <div className="flex w-28 shrink-0 flex-col items-center rounded-2xl py-4 text-white" style={{ background: GREEN }}>
+            <span className="text-sm font-bold uppercase tracking-[0.2em]">{mia.weekday}</span>
+            <span className="text-5xl font-extrabold leading-none">{mia.day}</span>
+            <span className="text-sm font-bold uppercase tracking-[0.2em]">{mia.month}</span>
+          </div>
+          <div>
+            <p className="text-2xl font-extrabold leading-tight">{longDate}</p>
+            <p className="text-3xl font-extrabold">{mia.time}</p>
+            <p className="font-bold text-[#3D3A35]">hora de Miami{!sameClock ? ` · ${col.time} Colombia` : ""}</p>
+            <p className="mt-1 text-[#3D3A35]">{how} · Gratis con registro</p>
+          </div>
         </div>
 
-        {/* ── FAQ ── */}
-        <section className="mt-16" aria-labelledby="faq-heading">
-          <h2 id="faq-heading" className="text-2xl font-bold text-slate-900">
-            Preguntas frecuentes
+        <div className="flex items-center gap-5 rounded-3xl bg-[#F3E9DD] p-5">
+          <div className="h-36 w-28 shrink-0 overflow-hidden rounded-t-full border-[3px] border-black">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/catherine-chat.jpg" alt="Catherine Gomez, realtor en Miami" className="h-full w-full object-cover" />
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#6B6255]">Anfitriona</p>
+            <p className="mt-1 text-2xl font-extrabold">Catherine Gomez</p>
+            <p className="text-[#3D3A35]">Realtor en Miami · Asesoría en español para compradores e inversionistas.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Dark band ── */}
+      <section className="mt-14 bg-[#0B0B0B] px-5 py-14 text-center text-white">
+        <Eyebrow light>Te guía Catherine Gomez</Eyebrow>
+        <div className="mx-auto mt-8 max-w-md divide-y divide-white/15">
+          {[
+            ["Gratis", "Sin costo y sin compromiso"],
+            [`~${w.durationMins} min`, auto ? "Presentación y chat de preguntas" : "Presentación y preguntas en vivo"],
+            ["En español", "Con una realtor en Miami"],
+          ].map(([big, small]) => (
+            <div key={big} className="py-6">
+              <p className="text-5xl font-extrabold">{big}</p>
+              <p className="mt-2 text-xl text-[#E8DFD0]">{small}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+      {gallery.length >= 4 && (
+        <div className="grid grid-cols-2">
+          {gallery.slice(0, 4).map((src, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={src} src={src} alt={`${projectName}: foto ${i + 1} del proyecto`} className="aspect-[4/3] w-full object-cover" loading="lazy" />
+          ))}
+        </div>
+      )}
+
+      {/* ── How it works ── */}
+      <section className="bg-[#0B0B0B] px-5 py-14 text-white">
+        <div className="mx-auto max-w-xl">
+          <div className="text-center"><Eyebrow light>Cómo funciona</Eyebrow></div>
+          <h2 className="mt-5 text-center text-5xl leading-[1.1] [font-family:var(--wb-serif)]">
+            Te registras hoy. Decides con los números en la mano.
           </h2>
-          <dl className="mt-5 space-y-5">
-            {faqs.map(f => (
-              <div key={f.q} className="rounded-2xl border border-slate-200 bg-white p-5">
-                <dt className="font-semibold text-slate-900">{f.q}</dt>
-                <dd className="mt-2 text-sm leading-relaxed text-slate-700">{f.a}</dd>
+          <div className="mt-10 space-y-8">
+            {steps.map((st, i) => (
+              <div key={st.t} className="overflow-hidden rounded-3xl border border-white/15 bg-[#141414]">
+                <div className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={stepImgs[i]} alt={projectName ? `${projectName}, imagen de referencia` : "Imagen de referencia"} className="aspect-[4/3] w-full object-cover" loading="lazy" />
+                  <span className="absolute left-4 top-4 rounded-full px-6 py-2.5 text-lg font-extrabold tracking-[0.12em] text-white" style={{ background: GREEN }}>PASO {i + 1}</span>
+                </div>
+                <div className="p-7">
+                  <h3 className="text-3xl font-extrabold">{st.t}</h3>
+                  <p className="mt-3 text-xl leading-relaxed text-[#E8DFD0]">{st.d}</p>
+                </div>
               </div>
             ))}
-          </dl>
-        </section>
+          </div>
+          {gallery.length > 0 && <p className="mt-8 text-center text-[#A59E92]">Imágenes de referencia (renders y fotos del proyecto). Precios y planes de pago cambian según cada proyecto y la disponibilidad.</p>}
+          <div className="mt-10"><Cta /></div>
+          <p className="mt-4 text-center text-lg text-[#D9CBB3]">{ctaNote}</p>
+        </div>
+      </section>
 
-        <footer className="mt-14 border-t border-slate-200 pt-7 text-sm text-slate-600">
-          <p className="font-bold text-slate-900">Catherine Gomez, Realtor</p>
+      {/* ── For you if ── */}
+      <section className="mx-auto max-w-xl px-5 pt-14">
+        <div className="rounded-t-full border-2 border-black p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={gallery[0] || cover} alt={projectName ? `${projectName}, imagen del proyecto` : "Miami"} className="aspect-[4/4] w-full rounded-t-full object-cover" loading="lazy" />
+        </div>
+        <div className="mt-10"><Eyebrow>Este webinar es para ti si…</Eyebrow></div>
+        <h2 className="mt-4 text-5xl leading-[1.08] [font-family:var(--wb-serif)]">Quieres invertir en Florida y hacerlo bien</h2>
+        <ul className="mt-8 space-y-7">
+          {forYou.map(([b, t]) => (
+            <li key={b} className="flex gap-4 text-xl leading-snug"><Check /><span><strong className="font-extrabold">{b}</strong> <span className="text-[#3D3A35]">{t}</span></span></li>
+          ))}
+        </ul>
+        <div className="mt-10"><Cta label="Quiero asistir" /></div>
+        <p className="mt-4 text-lg text-[#6B6255]">{ctaNote}</p>
+      </section>
+
+      {/* ── FAQ ── */}
+      <section className="mx-auto max-w-xl px-5 pt-20" aria-labelledby="faq-heading">
+        <div className="text-center"><Eyebrow>Preguntas frecuentes</Eyebrow></div>
+        <h2 id="faq-heading" className="mt-4 text-center text-5xl [font-family:var(--wb-serif)]">Antes de registrarte</h2>
+        <div className="mt-8 space-y-4">
+          {faqs.map(f => (
+            <details key={f.q} className="group rounded-3xl border border-[#E8DCC8] bg-[#FFFDF8] px-7 py-6">
+              <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-xl font-bold leading-snug [&::-webkit-details-marker]:hidden">
+                {f.q}<span aria-hidden className="text-3xl leading-none transition-transform group-open:rotate-45">+</span>
+              </summary>
+              <p className="mt-4 text-lg leading-relaxed text-[#3D3A35]">{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Closing ── */}
+      <section className="mt-20 bg-gradient-to-b from-[#1F2A30] to-[#0B0B0B] px-5 py-16 text-center text-white">
+        <p className="text-sm font-bold uppercase tracking-[0.3em] text-[#9FE0C8]">{longDate} · {mia.time} Miami</p>
+        <p className="mx-auto mt-5 max-w-lg text-4xl leading-tight [font-family:var(--wb-serif)]">{w.title}</p>
+        <div className="mx-auto mt-8 max-w-xl"><Cta /></div>
+        <footer className="mt-12 text-sm text-white/70">
+          <p className="font-bold text-white">Catherine Gomez, Realtor</p>
           <p className="mt-1">
-            <a href={`tel:${PHONE_E164}`} className="hover:text-sky-700">{PHONE_DISPLAY}</a>
+            <a href={`tel:${PHONE_E164}`} className="hover:text-white">{PHONE_DISPLAY}</a>
             {" · "}
-            <Link href="/" className="hover:text-sky-700">catherinegomezrealtor.com</Link>
+            <Link href="/" className="hover:text-white">catherinegomezrealtor.com</Link>
           </p>
         </footer>
-      </div>
+      </section>
+
+      {!isPast && <StickyCta startsAt={w.startsAt.toISOString()} when={shortWhen} />}
     </main>
   )
 }
