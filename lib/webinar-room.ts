@@ -152,7 +152,8 @@ export async function sofiaRoomAnswer(opts: {
 ${knowledge}
 
 CÓMO DECIDIR (responde SOLO un JSON):
-- "skip": no es una pregunta (saludos, "gracias", "se ve bien", emojis). reply vacío.
+- "answer" también para SALUDOS y comentarios ("hola", "buenas noches", "desde Bogotá", "listo", "se ve bien"): responde con una bienvenida corta y cálida por su nombre (si dice desde dónde nos ve, menciónalo) e invítale a escribir aquí cualquier pregunta durante la presentación. Nadie debe quedarse sin respuesta.
+- "skip": SOLO si el mensaje es únicamente un emoji o "ok"/"gracias" justo después de que ya le respondiste. reply vacío.
 - "answer": puedes contestarla con los datos de arriba. Responde tú.
 - "escalate": necesita a Catherine: negociación o descuentos, disponibilidad o precio de una unidad específica, su situación personal (crédito, impuestos, visa, estructura legal), quejas, o cualquier dato que NO esté arriba. reply = una frase corta y cálida diciendo que Catherine le responde aquí mismo en un momento; note = la pregunta resumida para Catherine.
 
@@ -184,7 +185,8 @@ Formato exacto: {"action":"answer|escalate|skip","reply":"...","note":"..."}`
   } catch (e) {
     console.error("[webinar-room] sofia failed:", e)
     // Never leave a question hanging: hand it to Catherine.
-    return { action: "escalate", reply: "", note: opts.question.slice(0, 400) }
+    const name = opts.firstName ? `${opts.firstName}, ` : ""
+    return { action: "escalate", reply: `¡Gracias, ${name}ya lo recibimos! Catherine te responde aquí mismo en un momento.`, note: opts.question.slice(0, 400) }
   }
 }
 
