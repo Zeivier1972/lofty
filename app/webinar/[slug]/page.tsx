@@ -20,7 +20,7 @@ async function getWebinar(slug: string) {
     select: {
       slug: true, series: true, title: true, description: true, startsAt: true,
       durationMins: true, timezone: true, language: true, status: true,
-      zoomJoinUrl: true, replayUrl: true, coverImageUrl: true, projectSlug: true,
+      zoomJoinUrl: true, replayUrl: true, coverImageUrl: true, projectSlug: true, autoVideoUrl: true,
     },
   })
 }
@@ -97,11 +97,14 @@ export async function generateMetadata({ params }: { params: { slug: string } })
  * quote, so the answers are written to stand alone — someone reading the answer
  * in an AI overview, with no page around it, should still get a straight reply.
  */
-function faqsFor(w: { title: string; durationMins: number }) {
+function faqsFor(w: { title: string; durationMins: number; autoVideoUrl?: string | null }) {
+  const auto = !!w.autoVideoUrl
   return [
     {
       q: "¿El webinar tiene costo?",
-      a: "No. Es gratuito y en vivo. Solo necesitas registrarte con tu correo para recibir el enlace de Zoom.",
+      a: auto
+        ? "No. Es gratuito. Es una presentación grabada de Catherine Gomez que empieza a la hora indicada para todos, con chat en vivo donde Catherine y su asistente responden tus preguntas. Solo necesitas registrarte con tu correo para recibir el enlace de la sala."
+        : "No. Es gratuito y en vivo. Solo necesitas registrarte con tu correo para recibir el enlace de Zoom.",
     },
     {
       q: "¿Necesito tener residencia o visa americana para invertir en Miami?",
@@ -109,7 +112,9 @@ function faqsFor(w: { title: string; durationMins: number }) {
     },
     {
       q: "¿Puedo ver la grabación si no puedo asistir en vivo?",
-      a: "Sí. Regístrate igual y te enviamos la grabación por correo al día siguiente. Aun así conviene asistir en vivo, porque la sesión de preguntas no queda en la grabación.",
+      a: auto
+        ? "Sí. Regístrate igual y te enviamos la grabación por correo esa misma noche. Aun así conviene entrar a la hora, porque durante la presentación puedes hacer tus preguntas en el chat."
+        : "Sí. Regístrate igual y te enviamos la grabación por correo al día siguiente. Aun así conviene asistir en vivo, porque la sesión de preguntas no queda en la grabación.",
     },
     {
       q: `¿Cuánto dura?`,
@@ -215,7 +220,7 @@ export default async function WebinarPage({ params }: { params: { slug: string }
                   <p className="text-xs text-slate-500">hora de Colombia</p>
                 </>
               )}
-              <p className="mt-2 text-xs text-slate-500">Duración: ~{w.durationMins} minutos · por Zoom</p>
+              <p className="mt-2 text-xs text-slate-500">Duración: ~{w.durationMins} minutos · {w.autoVideoUrl ? "presentación grabada con chat en vivo, en este sitio web" : "por Zoom"}</p>
             </div>
 
             <p className="mt-6 text-base leading-relaxed text-slate-700">{w.description}</p>
@@ -270,7 +275,7 @@ export default async function WebinarPage({ params }: { params: { slug: string }
                   <p className="mb-4 mt-1 text-sm text-slate-600">
                     Gratis. Te enviamos el enlace y dos recordatorios.
                   </p>
-                  <RegisterForm slug={w.slug} joinUrlKnown={!!w.zoomJoinUrl} />
+                  <RegisterForm slug={w.slug} joinUrlKnown={!!(w.zoomJoinUrl || w.autoVideoUrl)} />
                 </>
               )}
             </div>

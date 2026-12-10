@@ -144,6 +144,8 @@ export async function GET(req: Request) {
     const needMeeting = await prisma.webinar.findMany({
       where: {
         zoomMeetingId: null,
+        // An automatic session plays in the room on the website: no Zoom.
+        autoVideoUrl: null,
         status: "SCHEDULED",
         startsAt: { gt: new Date(now), lte: new Date(now + 3 * 86400000) },
       },
@@ -179,7 +181,7 @@ export async function GET(req: Request) {
       startsAt: { gt: new Date(now - 60 * 60000), lte: new Date(now + 2 * 86400000) },
     },
     select: {
-      id: true, slug: true, title: true, startsAt: true, zoomJoinUrl: true,
+      id: true, slug: true, title: true, startsAt: true, zoomJoinUrl: true, autoVideoUrl: true,
       registrations: {
         select: { id: true, email: true, firstName: true, phone: true, lastStage: true, contactId: true, watchToken: true },
       },
@@ -203,13 +205,23 @@ export async function GET(req: Request) {
       if (alreadyPast(r.lastStage, stage)) continue
       // Personal link: opens Zoom with their name filled in, which is how a
       // guest who is not signed in to Zoom gets counted as attending.
-      const joinUrl = w.zoomJoinUrl ? personalJoinUrl(r.watchToken, publicJoin) : publicJoin
+      // Automatic sessions: the same personal link, which opens the room.
+      const joinUrl = w.zoomJoinUrl || w.autoVideoUrl ? personalJoinUrl(r.watchToken, publicJoin) : publicJoin
       const first = (r.firstName || "").split(" ")[0] || "Hola"
       // Miami time, plus their own when the phone says they are abroad.
       const when = whenFor(w.startsAt, r.phone)
 
+      const auto = !!w.autoVideoUrl
       const copy =
-        stage === "LIVE"
+        stage === "LIVE" && auto
+          ? {
+              subject: `▶️ Ya empezó — ${w.title}`,
+              html: shell(`<h2 style="color:#0c4a6e">${first}, ya empezó la presentación</h2>
+                <p style="color:#334155;line-height:1.6">Entra ahora. Si tienes preguntas, escríbelas en el chat: Catherine y Sofía te responden ahí mismo.</p>
+                <p><a href="${joinUrl}" style="background:#0369a1;color:#fff;padding:14px 30px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">Entrar a la sala →</a></p>`),
+              sms: `${first}, ya empezó "${w.title}". Entra aquí 👉 ${joinUrl}`,
+            }
+          : stage === "LIVE"
           ? {
               subject: `🔴 Estamos en vivo — ${w.title}`,
               html: shell(`<h2 style="color:#0c4a6e">${first}, estamos empezando</h2>
@@ -228,7 +240,7 @@ export async function GET(req: Request) {
           : {
               subject: `Mañana: ${w.title}`,
               html: shell(`<h2 style="color:#0c4a6e">${first}, nos vemos mañana</h2>
-                <p style="color:#334155;line-height:1.6"><strong>${when}</strong>. Vamos a ver los números reales del proyecto, y al final hay preguntas abiertas — esa parte no queda en la grabación.</p>
+                <p style="color:#334155;line-height:1.6"><strong>${when}</strong>. Vamos a ver los números reales del proyecto${auto ? ", y puedes hacer tus preguntas en el chat durante la presentación" : ", y al final hay preguntas abiertas — esa parte no queda en la grabación"}.</p>
                 <p><a href="${joinUrl}" style="background:#0369a1;color:#fff;padding:14px 30px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">Ver el enlace →</a></p>`),
               sms: `${first}, mañana es "${w.title}": ${when}. Enlace 👉 ${joinUrl}`,
             }
@@ -280,6 +292,7 @@ export async function GET(req: Request) {
     },
     select: {
       id: true, slug: true, title: true, startsAt: true, durationMins: true, replayUrl: true, series: true, zoomMeetingId: true,
+      autoVideoUrl: true,
       registrations: {
         // `lastStage` is null for anyone who never got a reminder — someone who
         // registered ten minutes before the start, or whose email bounced. SQL
@@ -339,6 +352,17 @@ export async function GET(req: Request) {
     // the standalone evergreen one. The watch token still works there: it
     // resolves against the recording actually being watched, not the session
     // that issued it.
+    // An automatic session's recording is the video it just played: publish it
+    // as this session's replay, so the no-shows get it tonight.
+    if (!w.replayUrl && w.autoVideoUrl) {
+      await prisma.webinar.update({ where: { id: w.id }, data: { replayUrl: w.autoVideoUrl, replayPostedAt: new Date() } })
+        .then(() => { w.replayUrl = w.autoVideoUrl })
+        .catch(e => notes.push(`✗ replay automático "${w.title}": ${e.message}`))
+    }
+    if (w.autoVideoUrl) {
+      // Nothing else marks an automatic session over (a live one hears it from Zoom).
+      await prisma.webinar.updateMany({ where: { id: w.id, status: { in: ["SCHEDULED", "LIVE"] } }, data: { status: "ENDED" } }).catch(() => {})
+    }
     let replaySlug: string | null = w.replayUrl ? w.slug : null
     if (!replaySlug && w.series) {
       const stand = await prisma.webinar
