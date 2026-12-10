@@ -58,7 +58,7 @@ export default async function RoomPage({ params, searchParams }: { params: { slu
           <div className="p-6">
             <div className="mb-5 rounded-2xl bg-[#F3E9DD] px-4 py-4 text-center">
               <p className="font-extrabold first-letter:uppercase">{when}</p>
-              <p className="text-sm font-semibold text-[#3D3A35]">hora de Miami · presentación grabada con chat en vivo</p>
+              <p className="text-sm font-semibold text-[#3D3A35]">hora de Miami · con chat en vivo</p>
             </div>
             {!video ? (
               <p className="text-sm text-slate-700">La sala no está disponible en este momento. Escríbele a Catherine al 305-283-0872.</p>
