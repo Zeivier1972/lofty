@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { RoomVideo } from "@/lib/webinar-room"
-import { startWaitingMusic, type WaitingMusic } from "@/lib/waiting-music"
+import { renderWaitingMusic } from "@/lib/waiting-music"
 
 /**
  * The automatic webinar room.
@@ -119,12 +119,16 @@ export function RoomClient(p: Props) {
   const enter = () => setJoined(true)
 
   // ── Waiting-room music (starts from a tap; browsers block sound otherwise) ──
-  const musicRef = useRef<WaitingMusic | null>(null)
+  const musicRef = useRef<HTMLAudioElement | null>(null)
+  const [musicSrc, setMusicSrc] = useState<string | null>(null)
   const [musicOn, setMusicOn] = useState(false)
+  const stopMusic = () => { musicRef.current?.pause(); setMusicOn(false) }
   const toggleMusic = () => {
-    if (musicRef.current) { musicRef.current.stop(); musicRef.current = null; setMusicOn(false); return }
-    musicRef.current = startWaitingMusic()
-    setMusicOn(!!musicRef.current)
+    const a = musicRef.current
+    if (!a || !musicSrc) return
+    if (musicOn) { stopMusic(); return }
+    a.volume = 0.85
+    a.play().then(() => setMusicOn(true)).catch(() => setMusicOn(false))
   }
 
   // Preview: restart the clock at a chosen second. The old player is thrown
@@ -136,9 +140,16 @@ export function RoomClient(p: Props) {
     if (mountRef.current) mountRef.current.innerHTML = ""
   }
   useEffect(() => {
-    if ((phase === "playing" || phase === "ended") && musicRef.current) { musicRef.current.stop(); musicRef.current = null; setMusicOn(false) }
-  }, [phase])
-  useEffect(() => () => { musicRef.current?.stop() }, [])
+    if (phase === "playing" || phase === "ended") stopMusic()
+  }, [phase]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Render the loop ahead of time, so the tap can start it at once.
+  const waitingPhase = phase === "early" || phase === "waiting"
+  useEffect(() => {
+    if (!waitingPhase || musicSrc) return
+    let url: string | null = null
+    renderWaitingMusic().then(u => { url = u; if (u) setMusicSrc(u) }).catch(() => {})
+    return () => { if (url && !musicRef.current) URL.revokeObjectURL(url) }
+  }, [waitingPhase]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const simulateWait = () => {
     dropPlayer()
@@ -302,7 +313,7 @@ export function RoomClient(p: Props) {
     <main className="min-h-screen bg-slate-900 text-white">
       <div className="mx-auto max-w-6xl px-4 py-5 sm:py-8">
         <header className="mb-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">🎬 Presentación grabada · 💬 Chat en vivo con Catherine y Sofía</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">💬 Chat en vivo con Catherine y Sofía</p>
           {p.preview && <p className="mt-2 inline-block rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-900">Vista previa: así la ven los asistentes. El chat se contesta desde el CRM.</p>}
           <h1 className="mt-1 text-xl font-bold sm:text-2xl">{p.title}</h1>
           <p className="text-sm text-slate-400 first-letter:uppercase">{p.when} · hora de Miami</p>
@@ -324,7 +335,8 @@ export function RoomClient(p: Props) {
                       <p className="mt-2 text-sm text-white/80 sm:text-base">{phase === "early" ? "La sala abre 30 minutos antes. Empieza en" : "La presentación empieza en"}</p>
                       <p className="mt-1 text-4xl font-bold tabular-nums sm:text-6xl">{countdown(start - tick)}</p>
                       {phase === "waiting" && <p className="mt-2 hidden text-sm text-white/85 sm:block">Mientras tanto, escribe en el chat de dónde nos ves 👋</p>}
-                      <button onClick={toggleMusic} className="mt-3 rounded-full bg-white/15 px-4 py-2 text-xs font-bold backdrop-blur hover:bg-white/25 sm:text-sm">
+                      {musicSrc && <audio ref={musicRef} src={musicSrc} loop preload="auto" />}
+                      <button onClick={toggleMusic} disabled={!musicSrc} className="mt-3 disabled:opacity-50 rounded-full bg-white/15 px-4 py-2 text-xs font-bold backdrop-blur hover:bg-white/25 sm:text-sm">
                         {musicOn ? "🔇 Quitar música" : "🔊 Música de espera"}
                       </button>
                     </div>
@@ -378,7 +390,7 @@ export function RoomClient(p: Props) {
                 <ul className="mt-2 space-y-1.5 text-sm text-slate-200">
                   {p.learn.map(t => <li key={t} className="flex gap-2"><span className="text-emerald-400">✓</span><span>{t}</span></li>)}
                 </ul>
-                <p className="mt-3 text-xs text-slate-400">Duración: unos {p.durationMins} minutos. Es una presentación grabada; el chat es en vivo{p.liveQaUrl ? " y al final Catherine responde preguntas en vivo por Zoom" : ""}.</p>
+                <p className="mt-3 text-xs text-slate-400">Duración: unos {p.durationMins} minutos. Escribe tus preguntas en el chat{p.liveQaUrl ? "; al final Catherine responde preguntas en vivo por Zoom" : ""}.</p>
               </div>
             )}
             {liveQaOpen && liveQaBox}
