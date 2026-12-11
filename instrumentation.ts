@@ -127,6 +127,17 @@ export async function register() {
       .catch(e => console.error("[cron] instagram-token error:", e))
   }, 5 * 60 * 1000)
 
+  // Daily 10:23 UTC: renew the TikTok token (access tokens last 24h). Also
+  // once shortly after each start.
+  schedule("23 10 * * *", () => {
+    fetch(`${base}/api/cron/tiktok-token`, { headers })
+      .catch(e => console.error("[cron] tiktok-token error:", e))
+  })
+  setTimeout(() => {
+    fetch(`${base}/api/cron/tiktok-token`, { headers })
+      .catch(e => console.error("[cron] tiktok-token error:", e))
+  }, 6 * 60 * 1000)
+
   // Every 5 min: publish posts scheduled by hand in Redes sociales.
   schedule("*/5 * * * *", () => {
     fetch(`${base}/api/cron/social-scheduled`, { headers })

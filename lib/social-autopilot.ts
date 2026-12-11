@@ -13,6 +13,7 @@ import { readdirSync } from "fs"
 import { join } from "path"
 import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
+import { refreshTikTokToken } from "@/lib/tiktok-token"
 import { researchViralContent, buildAIOSystemPrompt, ResearchBrief } from "./content-research"
 import { uploadVideoToYouTube } from "./youtube-upload"
 import { publishGoogleBusinessPost } from "./google-business"
@@ -1440,16 +1441,40 @@ async function generateEngagementComment(platform: string, postContent: string):
  * Both produce a real JSON error now rather than an HTML parse failure, so the
  * reason shows up in the post's errorMessage instead of being a mystery.
  */
+/**
+ * The photo URL TikTok is told to pull. TikTok only pulls from a URL prefix
+ * verified in its developer portal, so Cloudinary images go through our own
+ * domain (app/media/[...path]) and are converted to JPEG, which TikTok accepts
+ * (it refuses PNG). Our own hosts are normalized to the www domain.
+ */
+export function tiktokPhotoUrl(url: string): string {
+  const site = (process.env.TIKTOK_MEDIA_BASE || "https://www.catherinegomezrealtor.com").replace(/\/$/, "")
+  let u: URL
+  try { u = new URL(url) } catch { return url }
+  if (u.hostname === "res.cloudinary.com") {
+    let path = u.pathname.replace(/^\//, "")
+    path = path.replace(/\/image\/upload\//, "/image/upload/f_jpg/")
+    return `${site}/media/${path}`
+  }
+  if (u.hostname === "lofty-production.up.railway.app" || /(^|\.)catherinegomezrealtor\.com$/.test(u.hostname)) {
+    return `${site}${u.pathname}${u.search}`
+  }
+  return url
+}
+
 async function publishToTikTok(account: AccountLike, post: PostLike): Promise<string> {
-  if (!account.accessToken) throw new Error("TikTok: missing access token")
   if (!post.mediaUrl) {
     throw new Error("TikTok: no admite publicaciones de solo texto — este post necesita una imagen")
   }
+  // Access tokens last 24h: renew from the refresh token before every post.
+  const fresh = await refreshTikTokToken().catch(() => null)
+  const accessToken = fresh?.accessToken || account.accessToken
+  if (!accessToken) throw new Error("TikTok: missing access token")
 
   const res = await fetch("https://open.tiktokapis.com/v2/post/publish/content/init/", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${account.accessToken}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json; charset=UTF-8",
     },
     body: JSON.stringify({
@@ -1465,7 +1490,7 @@ async function publishToTikTok(account: AccountLike, post: PostLike): Promise<st
       source_info: {
         source: "PULL_FROM_URL",
         photo_cover_index: 0,
-        photo_images: [post.mediaUrl],
+        photo_images: [tiktokPhotoUrl(post.mediaUrl)],
       },
     }),
   })

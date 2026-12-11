@@ -10,6 +10,11 @@ const nextConfig = {
   images: {
     domains: ["images.unsplash.com", "avatars.githubusercontent.com", "res.cloudinary.com", "i.imgur.com"],
   },
+  // TikTok site verification: serves /tiktok<code>.txt from Railway variables
+  // (app/api/tiktok-verify), so verifying the domain needs no code change.
+  async rewrites() {
+    return { beforeFiles: [{ source: "/:file(tiktok[A-Za-z0-9_-]+\\.txt)", destination: "/api/tiktok-verify/:file" }] }
+  },
   webpack: (config, { isServer }) => {
     if (isServer) {
       // node-cron uses Node.js built-ins — keep it out of webpack bundling

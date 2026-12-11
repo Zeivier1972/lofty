@@ -19,6 +19,7 @@ interface SocialAccount {
   accountName: string | null
   isConnected: boolean
   pageId: string | null
+  updatedAt?: string
 }
 
 interface SocialPost {
@@ -36,6 +37,7 @@ interface SocialPost {
   shares: number | null
   aiGenerated: boolean
   createdAt: string
+  updatedAt?: string
   externalId: string | null
   errorMessage: string | null
   account: { accountName: string | null } | null
@@ -955,6 +957,9 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                 latest.errorMessage.toLowerCase().includes("expired")
               )
               if (!isAuthError) return null
+              // Reconnected (or token renewed) after that failure: the old error no longer applies.
+              const failedAt = Date.parse(latest.updatedAt || latest.createdAt)
+              if (a.updatedAt && Date.parse(a.updatedAt) > failedAt) return null
               return (
                 <div key={a.platform} className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
                   <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
