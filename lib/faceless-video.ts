@@ -50,7 +50,7 @@ export async function listMusic(): Promise<MusicTrack[]> {
   try { return row ? JSON.parse(row.value) : [] } catch { return [] }
 }
 
-async function pickMusic(): Promise<{ data: Buffer; ext: string; name: string } | undefined> {
+export async function pickMusic(): Promise<{ data: Buffer; ext: string; name: string } | undefined> {
   const tracks = await listMusic()
   if (!tracks.length) return undefined
   const t = tracks[Math.floor(Math.random() * tracks.length)]
@@ -195,7 +195,7 @@ function wavSeconds(buf: Buffer): number | null {
 
 type Visual = { type: "image" | "video"; source: string }
 
-function projectImages(imgPath: string): string[] {
+export function projectImages(imgPath: string): string[] {
   const dir = imgPath.split("/").slice(1, -1).join("/") // "/domus/x.jpg" → "domus"
   try {
     return readdirSync(join(process.cwd(), "public", dir))
@@ -350,9 +350,9 @@ export async function startFacelessRender(
   return { renderId: render.id, script, provider: voice.provider }
 }
 
-type Job = { status: string; url?: string; error?: string; startedAt?: string }
+export type Job = { status: string; url?: string; error?: string; startedAt?: string }
 
-async function setJob(id: string, patch: Job) {
+export async function setJob(id: string, patch: Job) {
   const key = `videojob:${id}`
   const prev = await prisma.setting.findUnique({ where: { key } }).catch(() => null)
   const value = JSON.stringify({ ...(prev ? JSON.parse(prev.value) : {}), ...patch })
@@ -360,12 +360,12 @@ async function setJob(id: string, patch: Job) {
 }
 
 /** Word-level timings for the captions (OpenAI Whisper); null when unavailable. */
-export async function wordTimings(audio: Buffer, ext: "mp3" | "wav"): Promise<{ word: string; start: number; end: number }[] | null> {
+export async function wordTimings(audio: Buffer, ext: "mp3" | "wav", language: "es" | "en" = "es"): Promise<{ word: string; start: number; end: number }[] | null> {
   if (!process.env.OPENAI_API_KEY) return null
   const form = new FormData()
   form.append("file", new Blob([new Uint8Array(audio)], { type: ext === "wav" ? "audio/wav" : "audio/mpeg" }), `voice.${ext}`)
   form.append("model", "whisper-1")
-  form.append("language", "es")
+  form.append("language", language)
   form.append("response_format", "verbose_json")
   form.append("timestamp_granularities[]", "word")
   const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {

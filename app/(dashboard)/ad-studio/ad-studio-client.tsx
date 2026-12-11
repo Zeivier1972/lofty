@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Sparkles, Loader2, Copy, Check, ImageIcon, Download, Save, Info } from "lucide-react"
 import { cn } from "@/lib/utils"
+import ListingVideo from "./listing-video"
 
 type Project = { href: string; name: string; place: string; img: string }
 type Variation = {
@@ -53,6 +54,7 @@ export default function AdStudioClient() {
   const [imgBusy, setImgBusy] = useState<Record<number, boolean>>({})
   const [imgErr, setImgErr] = useState<Record<number, string>>({})
   const [saved, setSaved] = useState<Record<number, boolean>>({})
+  const [tab, setTab] = useState<"copy" | "video">("copy")
 
   useEffect(() => {
     fetch("/api/ads/variations").then(r => r.json()).then(d => setProjects(d.projects || [])).catch(() => {})
@@ -134,6 +136,14 @@ export default function AdStudioClient() {
         </p>
       </div>
 
+      <div className="flex gap-2 border-b">
+        {([["copy", "Variaciones de texto"], ["video", "Video desde un enlace"]] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={cn("px-4 py-2 text-sm font-medium border-b-2 -mb-px", tab === k ? "border-lofty-600 text-lofty-700" : "border-transparent text-gray-500 hover:text-gray-700")}>{l}</button>
+        ))}
+      </div>
+
+      {tab === "video" ? <ListingVideo /> : (<>
       <div className="bg-white rounded-xl border p-4 md:p-5 space-y-4">
         <div className="grid md:grid-cols-2 gap-4">
           <label className="block">
@@ -264,6 +274,7 @@ export default function AdStudioClient() {
           </div>
         </div>
       )}
+      </>)}
     </div>
   )
 }
