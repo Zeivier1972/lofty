@@ -638,7 +638,7 @@ function FacebookAdModal({ onClose, onCreated }: { onClose: () => void; onCreate
           dailyBudgetCents: Math.round(parseFloat(dailyBudget) * 100),
           startTime: new Date(startDate).toISOString(),
           endTime: endDate ? new Date(endDate).toISOString() : undefined,
-          targetLocations: targetLocations.split(",").map(s => s.trim()).filter(Boolean),
+          targetLocations: targetLocations.split(/[;\n]+/).map(s => s.trim()).filter(Boolean),
           privacyPolicyUrl: privacyUrl || undefined,
           advantagePlus,
           interests: selectedInterests,
@@ -646,7 +646,7 @@ function FacebookAdModal({ onClose, onCreated }: { onClose: () => void; onCreate
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
-      toast({ title: "✅ Campaña creada en Facebook", description: "La campaña está en pausa — actívala en Ads Manager." })
+      toast({ title: "✅ Campaña creada en Facebook", description: `En pausa — actívala en Ads Manager. Ubicaciones: ${(data.locations || []).join(" · ") || "EE. UU."}` })
       onCreated()
       onClose()
     } catch (e: any) {
@@ -919,9 +919,9 @@ function FacebookAdModal({ onClose, onCreated }: { onClose: () => void; onCreate
               <div>
                 <label className="text-sm font-semibold text-gray-700 mb-1.5 block">Mercado objetivo (estado/ciudad)</label>
                 <input value={targetLocations} onChange={e => setTargetLocations(e.target.value)}
-                  placeholder="Miami, Florida, Fort Lauderdale, Florida"
+                  placeholder="Miami, Florida; Fort Lauderdale, Florida; Colombia"
                   className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
-                <p className="text-xs text-gray-400 mt-1">Separa múltiples ciudades con comas. El estado se usa para la segmentación.</p>
+                <p className="text-xs text-gray-400 mt-1">Separa cada lugar con punto y coma (;). Puede ser una ciudad ("Miami, Florida"), un estado ("Florida") o un país ("Colombia"). Las ciudades usan un radio de 15 millas, el mínimo que Meta permite para anuncios de vivienda.</p>
               </div>
 
               <div className="flex justify-between">

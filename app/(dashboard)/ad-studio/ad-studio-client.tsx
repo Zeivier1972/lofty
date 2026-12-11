@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Sparkles, Loader2, Copy, Check, ImageIcon, Download, Save, Info } from "lucide-react"
+import { Sparkles, Loader2, Copy, Check, ImageIcon, Download, Save, Info, Megaphone } from "lucide-react"
 import { cn } from "@/lib/utils"
 import ListingVideo from "./listing-video"
 
@@ -24,6 +24,15 @@ const CTA_LABELS: Record<string, string> = {
   GET_QUOTE: "Solicitar cotización", SEND_WHATSAPP_MESSAGE: "Enviar WhatsApp", APPLY_NOW: "Solicitar ahora", DOWNLOAD: "Descargar",
 }
 const STORE = "ad-studio:last"
+
+/** Starting locations per audience; Catherine edits them before creating the campaign. */
+const DEFAULT_LOCATIONS: Record<string, string> = {
+  international: "Colombia; México; Perú; Ecuador; Venezuela",
+  colombia: "Colombia",
+  local: "Miami, Florida; Fort Lauderdale, Florida; Homestead, Florida",
+  hispanic_us: "Florida",
+  english: "US; CA",
+}
 
 function CopyBtn({ text, label }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false)
@@ -55,6 +64,14 @@ export default function AdStudioClient() {
   const [imgErr, setImgErr] = useState<Record<number, string>>({})
   const [saved, setSaved] = useState<Record<number, boolean>>({})
   const [tab, setTab] = useState<"copy" | "video">("copy")
+  const [chosen, setChosen] = useState<Record<number, boolean>>({})
+  const [campName, setCampName] = useState("")
+  const [objective, setObjective] = useState<"OUTCOME_LEADS" | "OUTCOME_TRAFFIC">("OUTCOME_LEADS")
+  const [budget, setBudget] = useState("15")
+  const [locations, setLocations] = useState(DEFAULT_LOCATIONS.international)
+  const [startDate, setStartDate] = useState("")
+  const [creating, setCreating] = useState(false)
+  const [campMsg, setCampMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
     fetch("/api/ads/variations").then(r => r.json()).then(d => setProjects(d.projects || [])).catch(() => {})
@@ -80,7 +97,9 @@ export default function AdStudioClient() {
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || "Error")
-      setResult(d); setImages({})
+      setResult(d); setImages({}); setChosen({}); setCampMsg(null)
+      setCampName(`${d.name} — ${AUDIENCE_LABELS[audience] || audience} — ${new Date().toLocaleDateString("es-US")}`)
+      setLocations(DEFAULT_LOCATIONS[audience] || "")
     } catch (e: any) {
       setError(e.message || "Error")
     } finally {
@@ -121,6 +140,31 @@ export default function AdStudioClient() {
       }),
     })
     if (r.ok) setSaved(s => ({ ...s, [i]: true }))
+  }
+
+  const chosenIdx = result ? result.variations.map((_, i) => i).filter(i => chosen[i]) : []
+
+  async function createCampaign() {
+    if (!result || !chosenIdx.length) return
+    setCreating(true); setCampMsg(null)
+    try {
+      const r = await fetch("/api/ads/campaign", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: campName, objective, dailyBudget: Number(budget), link: result.link, startDate: startDate || undefined,
+          locations: locations.split(/[;\n]+/).map(x => x.trim()).filter(Boolean),
+          variations: chosenIdx.map(i => ({
+            ...result.variations[i],
+            mediaUrl: images[i] || (project ? new URL(project.img, "https://www.catherinegomezrealtor.com").toString() : ""),
+          })),
+        }),
+      })
+      const d = await r.json()
+      if (!r.ok) throw new Error(d.error || "Error")
+      setCampMsg({ ok: true, text: `Campaña creada EN PAUSA con ${d.adIds?.length || chosenIdx.length} anuncios. Ubicaciones: ${(d.locations || []).join(" · ")}. Revísala y actívala en Meta Ads Manager cuando quieras.` })
+    } catch (e: any) {
+      setCampMsg({ ok: false, text: e.message || "Error" })
+    } finally { setCreating(false) }
   }
 
   function fullText(v: Variation) {
@@ -214,11 +258,42 @@ export default function AdStudioClient() {
             </span>
           </div>
 
+          <div className="bg-white rounded-xl border p-4 md:p-5 space-y-3">
+            <p className="text-sm font-semibold text-gray-900 flex items-center gap-2"><Megaphone className="w-4 h-4 text-lofty-600" /> Crear campaña en Facebook e Instagram</p>
+            <p className="text-xs text-gray-500">Marca de 1 a 6 variaciones (casilla junto al ángulo). Se crea una campaña <b>en pausa</b>, categoría Vivienda, con un anuncio por variación. No gasta nada hasta que la actives en Meta Ads Manager.</p>
+            <div className="grid md:grid-cols-2 gap-3">
+              <label className="block md:col-span-2"><span className="text-xs font-medium text-gray-600">Nombre de la campaña</span>
+                <input value={campName} onChange={e => setCampName(e.target.value)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></label>
+              <label className="block"><span className="text-xs font-medium text-gray-600">Objetivo</span>
+                <select value={objective} onChange={e => setObjective(e.target.value as any)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+                  <option value="OUTCOME_LEADS">Prospectos (formulario de Facebook)</option>
+                  <option value="OUTCOME_TRAFFIC">Visitas a la página</option>
+                </select></label>
+              <label className="block"><span className="text-xs font-medium text-gray-600">Presupuesto diario (USD)</span>
+                <input type="number" min={5} max={500} value={budget} onChange={e => setBudget(e.target.value)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></label>
+              <label className="block"><span className="text-xs font-medium text-gray-600">Ubicaciones (separa con ;)</span>
+                <input value={locations} onChange={e => setLocations(e.target.value)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></label>
+              <label className="block"><span className="text-xs font-medium text-gray-600">Fecha de inicio (opcional)</span>
+                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></label>
+            </div>
+            <p className="text-xs text-gray-500">Enlace: {result.link}</p>
+            <button onClick={createCampaign} disabled={creating || !chosenIdx.length}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50">
+              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Megaphone className="w-4 h-4" />}
+              {creating ? "Creando en Meta…" : `Crear campaña en pausa (${chosenIdx.length} anuncio${chosenIdx.length === 1 ? "" : "s"})`}
+            </button>
+            {campMsg && <p className={cn("text-sm", campMsg.ok ? "text-green-700" : "text-red-600")}>{campMsg.text}</p>}
+          </div>
+
           <div className="grid md:grid-cols-2 gap-4">
             {result.variations.map((v, i) => (
               <div key={i} className="bg-white rounded-xl border p-4 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-lofty-700">{v.angle}</span>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={!!chosen[i]} disabled={!chosen[i] && chosenIdx.length >= 6}
+                      onChange={e => setChosen(c => ({ ...c, [i]: e.target.checked }))} className="w-4 h-4" title="Incluir en la campaña de Facebook" />
+                    <span className="text-xs font-semibold uppercase tracking-wide text-lofty-700">{v.angle}</span>
+                  </label>
                   <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full",
                     v.score >= 8 ? "bg-green-100 text-green-700" : v.score >= 6 ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-600")}>
                     {v.score}/10
