@@ -14,6 +14,8 @@ export async function POST(req: Request) {
   try { body = await req.json() } catch { return new NextResponse(null, { status: 204 }) }
   const w = typeof body?.w === "string" ? body.w.slice(0, 64) : ""
   const slug = typeof body?.slug === "string" ? body.slug.slice(0, 160) : ""
-  if (w && slug) await creditRoomBeat(w, slug).catch(e => console.error("[webinar-room/beat]", e))
+  // Older pages send no flag: they only beat while the video plays.
+  const watching = body?.watching !== false
+  if (w && slug) await creditRoomBeat(w, slug, watching).catch(e => console.error("[webinar-room/beat]", e))
   return new NextResponse(null, { status: 204 })
 }

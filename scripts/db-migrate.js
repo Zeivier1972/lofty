@@ -316,6 +316,7 @@ const STMTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "WebinarRegistration_webinarId_email_key" ON "WebinarRegistration"("webinarId", "email")`,
   `CREATE INDEX IF NOT EXISTS "WebinarRegistration_webinarId_attended_idx" ON "WebinarRegistration"("webinarId", "attended")`,
   `CREATE INDEX IF NOT EXISTS "WebinarRegistration_contactId_idx" ON "WebinarRegistration"("contactId")`,
+  `ALTER TABLE "WebinarRegistration" ADD COLUMN IF NOT EXISTS "roomSeenAt" TIMESTAMP(3)`,
   // Cascade on the webinar so deleting a cancelled session takes its signups
   // with it; the contact link is left alone (SET NULL) because a registration
   // is still a real event even if the contact row is later merged away.

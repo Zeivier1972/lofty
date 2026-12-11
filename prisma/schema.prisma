@@ -1386,6 +1386,9 @@ model WebinarRegistration {
   /// Share of the scheduled duration actually watched, 0-100. Denormalised so
   /// the routing query does not have to recompute it per row.
   watchedPct      Int       @default(0)
+  /// Last heartbeat from the room page (waiting room, video or end screen),
+  /// so the CRM can show how many people are in the room right now.
+  roomSeenAt      DateTime?
 
   /// Which follow-up this person has had, so a rerun of the cron does not send
   /// it twice: null | REMINDER_1D | REMINDER_1H | LIVE | FOLLOWUP

@@ -44,7 +44,7 @@ const tagsOf = (raw: string | null | undefined): string[] => {
 type Registrant = {
   id: string; firstName: string | null; lastName: string | null; email: string; phone: string | null
   source: string | null; contactId: string | null; createdAt: string; attended: boolean
-  watchedPct: number; replayPct: number; lastStage: string | null
+  watchedPct: number; replayPct: number; lastStage: string | null; roomSeenAt?: string | null
 }
 
 type TagOpt = { name: string; count: number }
@@ -868,6 +868,7 @@ function WebinarRow({
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {p.attended && <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">Asistió · {p.watchedPct}%</span>}
+                      {!p.attended && p.roomSeenAt && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-700" title="Estuvo en la sala de espera pero no vio el video">Entró a la sala · no vio el video</span>}
                       {p.replayPct > 0 && <span className="rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-700">Grabación · {p.replayPct}%</span>}
                       <span className="text-gray-400">
                         {new Date(p.createdAt).toLocaleDateString("es-US", { timeZone: "America/New_York", day: "numeric", month: "short" })}
@@ -1029,12 +1030,13 @@ type ChatThread = {
 function RoomChatPanel({ webinarId }: { webinarId: string }) {
   const [threads, setThreads] = useState<ChatThread[] | null>(null)
   const [toAll, setToAll] = useState<{ id: string; text: string; at: string }[]>([])
+  const [live, setLive] = useState<{ inRoom: number; watching: number; names: string[] } | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [sending, setSending] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   const load = () => fetch(`/api/webinars/${webinarId}/chat`, { cache: "no-store" })
-    .then(r => r.json()).then(d => { setThreads(d.threads || []); setToAll(d.toAll || []) }).catch(() => setThreads([]))
+    .then(r => r.json()).then(d => { setThreads(d.threads || []); setToAll(d.toAll || []); setLive(d.live || null) }).catch(() => setThreads([]))
 
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [webinarId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1061,6 +1063,17 @@ function RoomChatPanel({ webinarId }: { webinarId: string }) {
 
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-sky-200 bg-sky-50/40 p-3">
+      {live && (
+        // Only here, in the CRM: guests never see how many are in the room.
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
+          <p className="font-bold text-emerald-800">
+            🟢 {live.inRoom} {live.inRoom === 1 ? "persona" : "personas"} en la sala ahora
+            {live.inRoom > 0 && <span className="font-normal text-emerald-700"> · {live.watching} viendo el video</span>}
+          </p>
+          {live.names.length > 0 && <p className="mt-0.5 text-xs text-emerald-700">{live.names.slice(0, 30).join(", ")}{live.names.length > 30 ? "…" : ""}</p>}
+          <p className="mt-0.5 text-[11px] text-emerald-700/80">Solo tú ves este número. Se actualiza cada 5 segundos.</p>
+        </div>
+      )}
       <div className="rounded-xl border border-gray-200 bg-white p-3">
         <p className="mb-1.5 text-xs font-semibold text-gray-600">Mensaje para todos en la sala</p>
         <div className="flex gap-2">

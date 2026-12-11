@@ -238,17 +238,21 @@ export function RoomClient(p: Props) {
     return () => clearInterval(t)
   }, [joined, phase, simStart]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Attendance heartbeat, only once they are in and it is playing.
+  // Heartbeat while the page is open in the room: it marks the person as
+  // present (only Catherine sees the count, in the CRM), and while the video
+  // plays for them it also credits attendance.
+  const inRoom = phase === "waiting" || phase === "playing" || (phase === "ended" && tick < end + 30 * 60000)
   useEffect(() => {
-    if (!joined || phase !== "playing" || p.preview) return
+    if (!inRoom || p.preview || !p.token) return
+    const watching = joined && phase === "playing"
     const beat = () => fetch("/api/webinar-room/beat", {
       method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-      body: JSON.stringify({ w: p.token, slug: p.slug }),
+      body: JSON.stringify({ w: p.token, slug: p.slug, watching }),
     }).catch(() => {})
     beat()
     const t = setInterval(beat, BEAT_MS)
     return () => clearInterval(t)
-  }, [joined, phase, p.token, p.slug])
+  }, [inRoom, joined, phase, p.token, p.slug]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Chat ────────────────────────────────────────────────────────────────
   const [msgs, setMsgs] = useState<Msg[]>([])

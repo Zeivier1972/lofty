@@ -84,7 +84,7 @@ export function roomPhase(w: { startsAt: Date; durationMins: number; status: str
  * lastLeftAt, "last seen"), capped, so a page that sends beats faster than
  * real time cannot buy more attendance than the clock allows.
  */
-export async function creditRoomBeat(watchToken: string, slug: string): Promise<boolean> {
+export async function creditRoomBeat(watchToken: string, slug: string, watching = true): Promise<boolean> {
   const reg = await prisma.webinarRegistration.findUnique({
     where: { watchToken },
     select: {
@@ -95,7 +95,13 @@ export async function creditRoomBeat(watchToken: string, slug: string): Promise<
   if (!reg || reg.webinar.slug !== slug || !reg.webinar.autoVideoUrl) return false
   const now = Date.now()
   const { phase } = roomPhase(reg.webinar, now)
-  if (phase !== "playing") return false
+  if (phase === "early") return false
+  // Being on the page (waiting room, end screen, or before tapping play)
+  // only marks them present, for the CRM's "in the room now" count.
+  if (phase !== "playing" || !watching) {
+    await prisma.webinarRegistration.update({ where: { id: reg.id }, data: { roomSeenAt: new Date(now) } })
+    return false
+  }
 
   const last = reg.lastLeftAt?.getTime() || 0
   const gap = last ? (now - last) / 1000 : 0
@@ -113,6 +119,7 @@ export async function creditRoomBeat(watchToken: string, slug: string): Promise<
       lastLeftAt: new Date(now),
       secondsAttended: total,
       watchedPct: pct,
+      roomSeenAt: new Date(now),
     },
   })
   return true
