@@ -392,6 +392,16 @@ export interface FbAdPayload {
   privacyPolicyUrl?: string
   advantagePlus?: boolean
   interests?: { id: string; name: string }[]
+  /** One ad per entry, each with its own text and media (Ad Studio variations). */
+  ads?: AdSpec[]
+}
+
+export interface AdSpec {
+  primaryText: string
+  headline: string
+  description: string
+  ctaType: string
+  media: MediaItem
 }
 
 async function createLeadForm(pageId: string, campaignName: string, privacyPolicyUrl: string, destinationUrl: string) {
@@ -452,6 +462,42 @@ async function uploadVideoId(base: string, videoUrl: string, name: string): Prom
   return data.id as string || null
 }
 
+/**
+ * "Miami, Florida" / "Florida" / "Colombia" / "Bogotá, Colombia" → Meta geo
+ * targeting, via the targeting search API. Housing ads (special category) only
+ * allow countries, regions and cities with at least a 15-mile radius, which is
+ * what this builds. Throws with the names Meta couldn't find, so a typo never
+ * silently becomes "all of the US".
+ */
+export async function resolveGeoTargets(names: string[]): Promise<{ targeting: any; matched: string[] }> {
+  const geo: { countries: string[]; regions: { key: string }[]; cities: { key: string; radius: number; distance_unit: string }[] } = { countries: [], regions: [], cities: [] }
+  const matched: string[] = []
+  const missing: string[] = []
+  for (const raw of names.map(n => n.trim()).filter(Boolean).slice(0, 25)) {
+    if (/^[A-Z]{2}$/.test(raw)) { geo.countries.push(raw); matched.push(raw); continue }
+    const q = new URLSearchParams({
+      type: "adgeolocation", q: raw, location_types: JSON.stringify(["city", "region", "country"]), limit: "1", access_token: userToken(),
+    })
+    const res = await fetch(`${GRAPH}/search?${q}`)
+    const data = await res.json().catch(() => ({})) as any
+    if (data.error) throw new Error(`Búsqueda de ubicación (${raw}): ${data.error.message}`)
+    const hit = data.data?.[0]
+    if (!hit) { missing.push(raw); continue }
+    if (hit.type === "country") geo.countries.push(hit.country_code || hit.key)
+    else if (hit.type === "region") geo.regions.push({ key: String(hit.key) })
+    else if (hit.type === "city") geo.cities.push({ key: String(hit.key), radius: 15, distance_unit: "mile" })
+    else { missing.push(raw); continue }
+    matched.push([hit.name, hit.region, hit.country_name].filter(Boolean).join(", "))
+  }
+  if (missing.length) throw new Error(`Meta no encontró estas ubicaciones: ${missing.join("; ")}. Escríbelas como "Ciudad, Estado" o el nombre del país.`)
+  const geo_locations: any = {}
+  if (geo.countries.length) geo_locations.countries = Array.from(new Set(geo.countries))
+  if (geo.regions.length) geo_locations.regions = geo.regions
+  if (geo.cities.length) geo_locations.cities = geo.cities
+  if (!Object.keys(geo_locations).length) geo_locations.countries = ["US"]
+  return { targeting: { geo_locations }, matched }
+}
+
 export async function createFacebookAdCampaign(payload: FbAdPayload) {
   const rawAccountId = process.env.FACEBOOK_AD_ACCOUNT_ID || process.env.FB_AD_ACCOUNT_ID
   const pageId = process.env.FACEBOOK_PAGE_ID || process.env.FB_PAGE_ID
@@ -461,6 +507,13 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
   const adAccountId = rawAccountId.startsWith("act_") ? rawAccountId : `act_${rawAccountId}`
   const base = `${GRAPH}/${adAccountId}`
   const isLeadAd = payload.objective === "OUTCOME_LEADS"
+
+  // Resolve locations first: a bad city name should fail before anything is
+  // created in the ad account.
+  const { targeting, matched: locations } = await resolveGeoTargets(payload.targetLocations || [])
+  if (!payload.advantagePlus && payload.interests?.length) {
+    targeting.flexible_spec = [{ interests: payload.interests.map(i => ({ id: i.id, name: i.name })) }]
+  }
 
   // Build the media list — prefer mediaItems, fall back to legacy imageUrl
   const mediaList: MediaItem[] =
@@ -509,7 +562,7 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
     optimization_goal: isLeadAd ? "LEAD_GENERATION" : "REACH",
     bid_strategy: "LOWEST_COST_WITHOUT_CAP",
     daily_budget: payload.dailyBudgetCents,
-    targeting: { geo_locations: { countries: ["US"] } },
+    targeting,
     status: "PAUSED",
     start_time: payload.startTime,
     access_token: userToken(),
@@ -530,6 +583,8 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
     console.error("[FB adset full error]", JSON.stringify(adsetData.error))
     const msg = adsetData.error.error_user_msg || adsetData.error.message || "Unknown"
     const sub = adsetData.error.error_subcode ? `/${adsetData.error.error_subcode}` : ""
+    // Don't leave an empty campaign behind in Ads Manager.
+    await fetch(`${GRAPH}/${campaignId}?access_token=${encodeURIComponent(userToken())}`, { method: "DELETE" }).catch(() => null)
     throw new Error(`Ad Set ${adsetData.error.code}${sub}: ${msg}`)
   }
   const adSetId = adsetData.id
@@ -538,8 +593,13 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
   const adIds: string[] = []
   const creativeIds: string[] = []
 
-  for (let i = 0; i < mediaList.length; i++) {
-    const media = mediaList[i]
+  const specs: AdSpec[] = payload.ads?.length
+    ? payload.ads
+    : mediaList.map(media => ({ media, primaryText: payload.primaryText, headline: payload.headline, description: payload.description, ctaType: payload.ctaType }))
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i]
+    const media = spec.media
     const label = `${payload.campaignName} — ${i + 1}`
     let storySpec: any
 
@@ -550,24 +610,24 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
 
       const cta = isLeadAd && leadFormId
         ? { type: "SIGN_UP", value: { lead_gen_form_id: leadFormId } }
-        : { type: payload.ctaType, value: { link: payload.destinationUrl } }
+        : { type: spec.ctaType, value: { link: payload.destinationUrl } }
 
       storySpec = {
         page_id: pageId,
         video_data: {
           video_id: videoId,
-          message: payload.primaryText,
-          title: payload.headline,
-          link_description: payload.description,
+          message: spec.primaryText,
+          title: spec.headline,
+          link_description: spec.description,
           call_to_action: cta,
         },
       }
     } else {
       // ── Image creative ────────────────────────────────────────────────────
       const linkData: any = {
-        message: payload.primaryText,
-        name: payload.headline,
-        description: payload.description,
+        message: spec.primaryText,
+        name: spec.headline,
+        description: spec.description,
         link: payload.destinationUrl,
       }
       if (media.url) {
@@ -576,7 +636,7 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
       }
       linkData.call_to_action = isLeadAd && leadFormId
         ? { type: "SIGN_UP", value: { lead_gen_form_id: leadFormId } }
-        : { type: payload.ctaType, value: { link: payload.destinationUrl } }
+        : { type: spec.ctaType, value: { link: payload.destinationUrl } }
 
       storySpec = { page_id: pageId, link_data: linkData }
     }
@@ -622,7 +682,7 @@ export async function createFacebookAdCampaign(payload: FbAdPayload) {
     adIds.push(adData.id)
   }
 
-  return { campaignId, adSetId, creativeIds, adIds, leadFormId }
+  return { campaignId, adSetId, creativeIds, adIds, leadFormId, locations }
 }
 
 // ─── Conversions API (CAPI) — server-side event reporting ────────────────────
