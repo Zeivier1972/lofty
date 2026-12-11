@@ -8,6 +8,7 @@ import { sendSMS, sendWhatsApp, toE164 } from "@/lib/sms"
 import { nextTextingWindow } from "@/lib/calling-hours"
 import { pickTwoTimes, offerQuestion, recordOffer, type OfferedSlot } from "@/lib/slot-offer"
 import { sweepBadLeads } from "@/lib/bad-lead"
+import { syncPlanTags } from "@/lib/plan-tags"
 
 /**
  * When this contact can next receive an automated text, if not now.
@@ -57,6 +58,9 @@ export async function GET(req: Request) {
   // Anyone sitting in Bad Leads (however they got there) gets their tasks,
   // sequences, calls and Sofía shut off before this run sends anything.
   const badLeadsRetired = await sweepBadLeads().catch(e => { console.error("[smart-plans] bad-lead sweep:", e); return 0 })
+  // Everyone in the Parkside plan carries the Parkside tag (lib/plan-tags.ts).
+  const planTagsAdded = await syncPlanTags().catch(e => { console.error("[smart-plans] plan tags:", e); return 0 })
+  if (planTagsAdded) console.log(`[smart-plans] plan tags added: ${planTagsAdded}`)
 
   const dueEnrollments = await prisma.smartPlanEnrollment.findMany({
     where: {

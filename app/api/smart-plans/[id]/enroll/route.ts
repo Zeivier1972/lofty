@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { syncPlanTags } from "@/lib/plan-tags"
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await auth()
@@ -39,6 +40,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       },
       include: { plan: true },
     })
+    await syncPlanTags(params.id).catch(() => {})
 
     return NextResponse.json(enrollment, { status: 201 })
   } catch (e) {
