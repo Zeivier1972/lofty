@@ -6,7 +6,7 @@ import {
   Sparkles, Send, Clock, CheckCircle2, XCircle,
   Plus, Settings, Eye, Heart, MessageCircle, Share2,
   BarChart3, Pencil, Trash2, Calendar, Globe,
-  TrendingUp, Image, FileText, DollarSign, Home, Users,
+  TrendingUp, FileText, DollarSign, Home, Users,
   RefreshCw, ExternalLink, AlertCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -102,6 +102,20 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
   const [postContent, setPostContent] = useState("")
   const [postType, setPostType] = useState("POST")
   const [mediaUrl, setMediaUrl] = useState("")
+  const [uploadingMedia, setUploadingMedia] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const uploadMedia = async (f: File) => {
+    setUploadingMedia(true); setUploadError(null)
+    try {
+      const fd = new FormData(); fd.append("file", f)
+      const res = await fetch("/api/social/upload-media", { method: "POST", body: fd })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || !d.url) setUploadError(d.error || "No se pudo subir")
+      else setMediaUrl(d.url)
+    } catch {
+      setUploadError("No se pudo subir")
+    } finally { setUploadingMedia(false) }
+  }
   const [scheduledAt, setScheduledAt] = useState("")
   const [generating, setGenerating] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -265,6 +279,12 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
     try {
       for (const platform of selectedPlatforms) {
         const account = accounts.find(a => a.platform === platform && a.isConnected)
+        // Google Business without its own connection is fed by Zapier from the
+        // Facebook post (needs a photo); nothing to save for it here.
+        if (platform === "GOOGLE_BUSINESS" && !account) {
+          if (publish && !mediaUrl) problems.push("Google Business: necesita una foto (Zapier copia el post de Facebook con foto)")
+          continue
+        }
         const res = await fetch("/api/social/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -527,11 +547,16 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                   {PLATFORMS.map(p => {
                     const isSelected = selectedPlatforms.includes(p.id)
                     const isConnected = connectedPlatforms.has(p.id)
+                    // Google Business has no direct connection: Zapier copies
+                    // Facebook photo posts to it. Picking it also picks Facebook.
+                    const viaFacebook = p.id === "GOOGLE_BUSINESS" && !isConnected
                     return (
                       <button
                         key={p.id}
                         onClick={() => setSelectedPlatforms(prev =>
-                          prev.includes(p.id) ? prev.filter(x => x !== p.id) : [...prev, p.id]
+                          prev.includes(p.id) ? prev.filter(x => x !== p.id)
+                            : viaFacebook && !prev.includes("FACEBOOK") ? [...prev, p.id, "FACEBOOK"]
+                            : [...prev, p.id]
                         )}
                         className={cn(
                           "flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 text-sm font-medium transition-all",
@@ -542,7 +567,8 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                           <p.icon className="w-3 h-3" />
                         </div>
                         {p.label}
-                        {!isConnected && <span className="text-xs text-orange-500 ml-1">(not connected)</span>}
+                        {viaFacebook ? <span className="text-xs text-green-600 ml-1">(vía Facebook + foto)</span>
+                          : !isConnected && <span className="text-xs text-orange-500 ml-1">(not connected)</span>}
                       </button>
                     )
                   })}
@@ -571,13 +597,33 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                 {/* Media URL */}
                 <div>
                   <label className="text-xs font-semibold text-gray-600 mb-1 block">Media URL (image/video)</label>
-                  <input
-                    type="url"
-                    value={mediaUrl}
-                    onChange={e => setMediaUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-lofty-500"
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={mediaUrl}
+                      onChange={e => setMediaUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="min-w-0 flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-lofty-500"
+                    />
+                    <label className={cn(
+                      "flex-shrink-0 cursor-pointer rounded-lg border border-lofty-500 px-3 py-2 text-xs font-semibold text-lofty-700 hover:bg-lofty-50",
+                      uploadingMedia && "pointer-events-none opacity-50"
+                    )}>
+                      {uploadingMedia ? "Subiendo…" : "📎 Subir foto/video"}
+                      <input
+                        type="file"
+                        accept="image/*,video/*"
+                        className="hidden"
+                        disabled={uploadingMedia}
+                        onChange={e => { const f = e.target.files?.[0]; if (f) uploadMedia(f); e.target.value = "" }}
+                      />
+                    </label>
+                  </div>
+                  {uploadError && <p className="mt-1 text-xs text-red-600">{uploadError}</p>}
+                  {mediaUrl && !postContent && !mediaUrl.includes("/video/upload/") && !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(mediaUrl) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={mediaUrl} alt="Imagen del post" className="mt-2 h-20 rounded-lg object-cover" />
+                  )}
                 </div>
                 {/* Post type */}
                 <div>
@@ -616,11 +662,12 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                 <div className="mb-5 p-4 bg-gray-50 rounded-xl border-l-4 border-lofty-400">
                   <div className="text-xs font-semibold text-gray-500 mb-2">Preview</div>
                   <p className="text-sm text-gray-800 whitespace-pre-wrap">{postContent}</p>
-                  {mediaUrl && (
-                    <div className="mt-2 w-full h-24 bg-gray-200 rounded-lg flex items-center justify-center text-xs text-gray-500">
-                      <Image className="w-4 h-4 mr-1" /> Media attached
-                    </div>
-                  )}
+                  {mediaUrl && (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(mediaUrl) || mediaUrl.includes("/video/upload/") ? (
+                    <video src={mediaUrl} controls className="mt-2 max-h-64 rounded-lg" />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={mediaUrl} alt="Imagen del post" className="mt-2 max-h-64 rounded-lg object-contain" />
+                  ))}
                 </div>
               )}
 
