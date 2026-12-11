@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { syncPlanTags } from "@/lib/plan-tags"
 
 /**
  * POST /api/smart-plans/bulk-enroll
@@ -181,6 +182,7 @@ export async function POST(req: Request) {
       })
       enrolled += batch.length
     }
+    await syncPlanTags(plan.id).catch(() => {})
 
     return NextResponse.json({
       ok: true,
