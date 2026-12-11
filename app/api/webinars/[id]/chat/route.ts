@@ -4,6 +4,8 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 
+const LIVE_WINDOW_MS = 60_000
+
 /**
  * Catherine's side of the automatic room's chat: every conversation, and a way
  * to answer one person or write to everyone in the room.
@@ -37,7 +39,21 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     }
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || String(b.lastAt).localeCompare(String(a.lastAt)))
   const toAll = rows.filter(m => !m.registrationId).map(m => ({ id: m.id, text: m.text, at: m.createdAt.toISOString() }))
-  return NextResponse.json({ threads, toAll })
+
+  // Who is in the room right now: pages beat every 15 s, so anyone seen in
+  // the last minute is still there. Only Catherine sees this, never guests.
+  const since = new Date(Date.now() - LIVE_WINDOW_MS)
+  const present = await prisma.webinarRegistration.findMany({
+    where: { webinarId: params.id, roomSeenAt: { gte: since } },
+    select: { firstName: true, lastName: true, lastLeftAt: true },
+    orderBy: { firstName: "asc" },
+  })
+  const live = {
+    inRoom: present.length,
+    watching: present.filter(r => r.lastLeftAt && r.lastLeftAt >= since).length,
+    names: present.map(r => `${r.firstName || ""} ${r.lastName || ""}`.trim() || "Asistente"),
+  }
+  return NextResponse.json({ threads, toAll, live })
 }
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {

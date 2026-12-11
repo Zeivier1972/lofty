@@ -18,7 +18,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     take: 500,
     select: {
       id: true, firstName: true, lastName: true, email: true, phone: true, source: true,
-      contactId: true, createdAt: true, attended: true, watchedPct: true, replayPct: true, lastStage: true,
+      contactId: true, createdAt: true, attended: true, watchedPct: true, roomSeenAt: true, replayPct: true, lastStage: true,
     },
   })
   return NextResponse.json({ registrations: rows })
