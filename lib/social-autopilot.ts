@@ -25,6 +25,13 @@ import { brollQueriesFor } from "./broll-queries"
 import { generateGuideFromScript } from "./generate-guide"
 import { contentPlanFor, type ContentPlan } from "./content-plan"
 import { getVoiceSamples, voiceBlock } from "./voice-samples"
+import { brandBlock } from "./brand"
+
+/** Appends Catherine's "Mi Marca" profile (when she has one) to a writer prompt. */
+async function withBrand(prompt: string): Promise<string> {
+  const b = await brandBlock().catch(() => "")
+  return b ? `${prompt}\n\n${b}` : prompt
+}
 
 // ─── SDK init ────────────────────────────────────────────────────────────────
 
@@ -209,7 +216,7 @@ Escribe SOLO el contenido del post, listo para publicar. Sin explicaciones, sin 
   const message = await anthropic.messages.create({
     model: "claude-haiku-4-5-20251001",
     max_tokens: 1024,
-    system: systemPrompt,
+    system: await withBrand(systemPrompt),
     messages: [{ role: "user", content: userPrompt }],
   })
 
@@ -773,7 +780,7 @@ TODO el HTML del artículo con los placeholders [IMG_SECTION_1] y [IMG_SECTION_2
     const message = await anthropic.messages.create({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 4096,
-      system: systemPrompt,
+      system: await withBrand(systemPrompt),
       messages: [{ role: "user", content: userPrompt }],
     })
 

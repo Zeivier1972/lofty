@@ -12,6 +12,7 @@ import { isIP } from "net"
 import { prisma } from "@/lib/prisma"
 import { PROJECTS } from "@/lib/projects"
 import { projectKnowledgeFor } from "@/lib/project-knowledge"
+import { brandBlock } from "@/lib/brand"
 import { synthesizeVoice, wordTimings, setJob, pickMusic, projectImages } from "@/lib/faceless-video"
 import { renderShort, buildCaptions, estimateWords, ffmpegPath } from "@/lib/local-video"
 
@@ -194,6 +195,7 @@ export async function writeListingScript(info: ListingInfo, opts: { extra?: stri
   ].filter(Boolean).join("\n")
 
   const es = opts.language === "es"
+  const brand = await brandBlock().catch(() => "")
   const msg = await anthropic.messages.create({
     model: "claude-haiku-4-5-20251001",
     max_tokens: 900,
@@ -207,7 +209,7 @@ Reglas:
 - Frases cortas. Nada de saludos.
 - En la narración (<voice>) escribe los números como se dicen en voz alta. En <hook> usa cifras ("$450K", "3 hab").
 - Menciona una vez a "Catherine Gomez, Realtor${es ? " en Miami" : " in Miami"}" en tercera persona.
-- Cierra invitando a escribirle o agendar una visita/llamada.`,
+- Cierra invitando a escribirle o agendar una visita/llamada.${brand ? `\n\n${brand}` : ""}`,
     messages: [{
       role: "user",
       content: `DATOS:\n${facts}\n\nDevuelve SOLO estas etiquetas:
