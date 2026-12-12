@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import Anthropic from "@anthropic-ai/sdk"
+import { brandBlock } from "@/lib/brand"
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -46,11 +47,12 @@ Agent name: ${realtorName}
 
 Write the complete post, ready to copy and paste. Do not add any preamble or explanation — just the post content.`
 
+  const brand = await brandBlock().catch(() => "")
   const message = await anthropic.messages.create({
     model: "claude-sonnet-4-6",
     max_tokens: 1024,
     messages: [{ role: "user", content: userPrompt }],
-    system: systemPrompt,
+    system: brand ? `${systemPrompt}\n\n${brand}` : systemPrompt,
   })
 
   const content = message.content[0].type === "text" ? message.content[0].text : ""

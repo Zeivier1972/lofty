@@ -7,15 +7,16 @@ import {
   Copy, Check, ExternalLink, Download, Globe,
   TrendingUp, Video, BarChart2, Users, Home, DollarSign,
   BookOpen, RefreshCw, Send, ImageIcon, BedDouble, Bath, Maximize2,
-  List, Pencil, Trash2, Eye, EyeOff, X, Save, Clapperboard,
+  List, Pencil, Trash2, Eye, EyeOff, X, Save, Clapperboard, Zap,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import HelpPanel from "@/components/help-panel"
+import ViralScripts from "./viral-scripts"
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-type Tab = "blog" | "images" | "research" | "posts" | "video" | "listing"
+type Tab = "blog" | "images" | "research" | "posts" | "video" | "listing" | "scripts"
 
 const AUDIENCES = [
   { id: "buyers", label: "Buyers", icon: Home },
@@ -114,6 +115,7 @@ export default function ContentStudioClient() {
             { id: "posts" as Tab, label: "My Posts", icon: List },
             { id: "video" as Tab, label: "Video Ads", icon: Clapperboard },
             { id: "listing" as Tab, label: "Listing Video", icon: Home },
+            { id: "scripts" as Tab, label: "Guiones virales", icon: Zap },
           ].map(({ id, label, icon: Icon }) => (
             <button key={id} onClick={() => setTab(id)}
               className={cn("flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all",
@@ -130,6 +132,7 @@ export default function ContentStudioClient() {
         {tab === "posts" && <PostsManager toast={toast} />}
         {tab === "video" && <VideoStudio toast={toast} campaignKeyword={campaignParam} />}
         {tab === "listing" && <ListingVideoStudio toast={toast} />}
+        {tab === "scripts" && <ViralScripts />}
       </div>
     </div>
   )
