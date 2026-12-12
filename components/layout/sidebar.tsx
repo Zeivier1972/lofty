@@ -9,7 +9,7 @@ import {
   Zap, Settings, ChevronLeft, ChevronRight, BarChart3,
   MessageSquare, Bot, Phone, Share2, Key, Globe,
   BellRing, UserCheck, Send, Inbox, ClipboardList, Plug, X, Instagram, Landmark, Facebook,
-  Wand2, Sparkles, ChevronDown, Mail, TrendingUp, Megaphone, Handshake, Activity, Video,
+  Wand2, Sparkles, ChevronDown, Mail, TrendingUp, Megaphone, Handshake, Activity, Video, Fingerprint,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useState } from "react"
@@ -69,6 +69,7 @@ const navGroups: NavGroup[] = [
       { href: "/social", icon: Share2, label: "Redes sociales" },
       { href: "/content-studio", icon: Wand2, label: "Content Studio" },
       { href: "/ad-studio", icon: Sparkles, label: "Variaciones de anuncios" },
+      { href: "/mi-marca", icon: Fingerprint, label: "Mi Marca" },
       { href: "/property-alerts", icon: BellRing, label: "Alertas de propiedades" },
       { href: "/attribution", icon: TrendingUp, label: "Resultados por campaña" },
       { href: "/reports/llamadas", icon: PhoneCall, label: "Reporte de llamadas" },

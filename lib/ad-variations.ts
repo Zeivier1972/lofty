@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma"
 import { PROJECTS, projectUrl } from "@/lib/projects"
 import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import { buildAttributionReport } from "@/lib/attribution-report"
+import { brandBlock } from "@/lib/brand"
 
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -98,6 +99,7 @@ function facts(input: AdInput): { text: string; link: string; name: string } {
 export async function generateAdVariations(input: AdInput): Promise<{ variations: AdVariation[]; link: string; name: string; basedOn: { posts: number; campaigns: number } }> {
   const f = facts(input)
   const perf = await performanceContext()
+  const brand = await brandBlock().catch(() => "")
   const count = Math.max(4, Math.min(20, Math.round(input.count || 12)))
   const audience = AD_AUDIENCES[input.audience] || AD_AUDIENCES.international
   const lang = input.language === "en" ? "inglés (en-US)" : "español latino neutro"
@@ -129,7 +131,7 @@ Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","des
     model: "gpt-4o",
     temperature: 0.9,
     response_format: { type: "json_object" },
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    messages: [{ role: "system", content: brand ? `${system}\n\n${brand}` : system }, { role: "user", content: user }],
   })
   const raw = JSON.parse(r.choices[0]?.message?.content || "{}")
   const list: any[] = Array.isArray(raw.variations) ? raw.variations : []
