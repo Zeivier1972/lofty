@@ -881,14 +881,14 @@ const VIDEO_STYLES = [
 
 const SCRIPT_TEMPLATES = [
   {
-    label: "Hook: $0 inicial — Miami",
-    script: `¿Sabías que hay un programa del gobierno de Florida que te da hasta $25,000 para tu pago inicial — y el 90% de las familias hispanas no lo sabe?
+    label: "Hook: Casas nuevas — South Florida",
+    script: `¿Sabías que cuando compras una casa nueva directo con el builder, muchas veces te pagan parte de los costos de cierre o te bajan la tasa?
 
-Cada mes que sigues pagando renta, estás pagando la hipoteca de tu casero. Mientras tanto, las propiedades en South Florida siguen subiendo y tu oportunidad se va reduciendo.
+Y casi nadie lo pide, porque entran solos a la oficina de ventas… donde el agente trabaja para el builder, no para ti.
 
-Soy Catherine Gomez, Realtor en Miami con más de 15 años ayudando a familias hispanas a comprar su primera casa en Florida. He cerrado más de 200 transacciones con compradores colombianos, venezolanos y cubanos usando exactamente este programa.
+Soy Catherine Gomez, Realtor en Miami. Tener tu propia Realtor en una casa nueva no te cuesta nada, y yo negocio esos incentivos por ti.
 
-Comenta 'CASA' abajo y te mando GRATIS los requisitos para calificar hoy mismo.`,
+Comenta 'CASA' abajo y te mando las casas y townhomes nuevos en South Florida, con precios y fotos.`,
   },
   {
     label: "Hook: Inversión desde Colombia",

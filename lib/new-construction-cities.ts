@@ -13,3 +13,23 @@ export const NEW_CONSTRUCTION_CITIES = [
   "Homestead", "Florida City", "Cutler Bay", "Palmetto Bay",
   "Miami Gardens", "Miami Lakes", "Hialeah Gardens", "North Miami", "North Miami Beach",
 ]
+
+/**
+ * Neighborhoods in that list that the MLS doesn't file as a City: their
+ * listings say "Miami", so `City eq 'Brickell'` matched nothing and choosing
+ * them on /new-construction always showed 0. They're searched by their ZIP
+ * codes too (city and ZIP clauses are OR'd), so a listing filed either way
+ * shows up.
+ */
+export const NEIGHBORHOOD_ZIPS: Record<string, string[]> = {
+  Brickell: ["33129", "33130", "33131"],
+  Edgewater: ["33132", "33137"],
+  Wynwood: ["33127", "33137"],
+  Kendall: ["33156", "33173", "33176", "33183", "33186", "33193"],
+}
+
+/** The location value /api/idx/search gets for a city picked on /new-construction. */
+export function newConstructionLocation(city: string): string {
+  const zips = NEIGHBORHOOD_ZIPS[city]
+  return zips ? [city, ...zips].join(",") : city
+}
