@@ -1,6 +1,6 @@
 "use client"
 
-import { NEW_CONSTRUCTION_CITIES } from "@/lib/new-construction-cities"
+import { NEW_CONSTRUCTION_CITIES, newConstructionLocation } from "@/lib/new-construction-cities"
 import { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
 import {
@@ -62,7 +62,7 @@ const BEDS_OPTIONS = [
 
 const TYPE_OPTIONS = [
   { label: "All Types", value: "" },
-  { label: "Single Family", value: "SingleFamilyResidence" },
+  { label: "Single Family", value: "Single Family Residence" },
   { label: "Townhouse", value: "Townhouse" },
   { label: "Condominium", value: "Condominium" },
 ]
@@ -232,7 +232,7 @@ export default function PreConstructionListingsClient({ initialResults, calendly
     p.set("limit", "24")
     p.set("minYear", minYear || "2025")
     // "All Cities" = every city in the list; no city at all returns nothing.
-    p.set("city", city && city !== "All Cities" ? city : NEW_CONSTRUCTION_CITIES.join(","))
+    p.set("city", city && city !== "All Cities" ? newConstructionLocation(city) : NEW_CONSTRUCTION_CITIES.join(","))
     if (selectedPrice.min != null) p.set("minPrice", String(selectedPrice.min))
     if (selectedPrice.max != null) p.set("maxPrice", String(selectedPrice.max))
     if (minBeds != null) p.set("minBeds", String(minBeds))
