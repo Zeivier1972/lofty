@@ -5,6 +5,7 @@ import "./globals.css"
 import { Toaster } from "@/components/ui/toaster"
 import PwaRegister from "@/components/pwa-register"
 import SofiaChat from "@/components/sofia-chat"
+import VibePixel from "@/components/vibe-pixel"
 
 const inter = interFont
 
@@ -60,6 +61,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <Toaster />
         <PwaRegister />
+        {/* Vibe (TV ads) pixel: public pages only, see the component. */}
+        <VibePixel />
         {/* WhatsApp line Sofía answers on (number only, not a secret). */}
         <SofiaChat waNumber={(process.env.TWILIO_WHATSAPP_NUMBER || process.env.TWILIO_PHONE_NUMBER || "+13052830872").replace(/\D/g, "")} />
       </body>

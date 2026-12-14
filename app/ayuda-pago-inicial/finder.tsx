@@ -13,6 +13,7 @@ import {
   COUNTIES, WORK, INCOME, CREDIT, SAVINGS, INCOME_PROOF, FIT_LABEL,
   findHelp, headsUp, type Answers, type Fit,
 } from "./programs"
+import { trackVibe } from "@/components/vibe-pixel"
 
 function campaignDetail(): { detail: string; utmCampaign: string } {
   if (typeof window === "undefined") return { detail: "", utmCampaign: "" }
@@ -117,6 +118,7 @@ export default function Finder({ whatsappUrl }: { whatsappUrl: string }) {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos guardar tus datos.")
       try { (window as any).fbq?.("track", "Lead", { content_name: "Ayuda pago inicial — buscador" }) } catch {}
+      trackVibe("lead")
       setSaved(true)
       setTimeout(() => document.getElementById("agenda")?.scrollIntoView({ behavior: "smooth" }), 50)
     } catch (err: any) {

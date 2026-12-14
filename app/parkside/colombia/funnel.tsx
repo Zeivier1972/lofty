@@ -19,6 +19,7 @@ import BookingCalendar from "@/components/public/booking-calendar"
 import RentScenario from "./rent-scenario"
 import { BookingPromise } from "./trust"
 import { CAPITAL, CAPITAL_LABELS, CAPITAL_PRIVATE, CONTRACT_PCT, UNITS, GOALS, PREFS, TIMING, buildPlan, usd, PRICES_AS_OF, FINANCING, VIDEO } from "./data"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const FOREST = "#1E2B23"
 const GREEN = "#2E4236"
@@ -130,6 +131,7 @@ export default function Funnel({ waUrl, webinarUrl }: { waUrl: string; webinarUr
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos guardar su plan.")
       try { (window as any).fbq?.("track", "Lead", { content_name: "Parkside — plan Colombia" }) } catch {}
+      trackVibe("lead")
       track(sid, "submit_ok", { step: CONTACT + 1 })
       setFullPhone(phone)
       setShowPlan(true)

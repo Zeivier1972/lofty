@@ -15,6 +15,7 @@
 import { useState } from "react"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import BookingCalendar from "@/components/public/booking-calendar"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const GREEN = "#2E4236"
 const SAND = "#B59A6A"
@@ -114,6 +115,7 @@ export default function LeadForm({ waUrl }: { waUrl: string | null }) {
       if (!res.ok) throw new Error(data.error || "No pudimos enviar su solicitud.")
       setSentPhone(phone)
       try { (window as any).fbq?.("track", "Lead", { content_name: "Parkside — análisis" }) } catch {}
+      trackVibe("lead")
       setDone(true)
     } catch (err: any) {
       setError(err.message || "No pudimos enviar su solicitud.")

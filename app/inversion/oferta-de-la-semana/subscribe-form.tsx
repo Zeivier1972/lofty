@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Loader2, Mail, CheckCircle2 } from "lucide-react"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const BUDGETS: [string, number][] = [
   ["Hasta $250,000", 250000],
@@ -38,6 +39,7 @@ export default function DealSubscribeForm() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos guardar tu suscripción.")
       try { (window as any).fbq?.("track", "Lead", { content_name: "Oferta de inversión semanal" }) } catch {}
+      trackVibe("lead")
       setDone(true)
     } catch (err: any) {
       setError(err.message)
