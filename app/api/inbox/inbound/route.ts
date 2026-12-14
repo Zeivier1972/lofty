@@ -7,6 +7,7 @@ import { findEventByAdText, findEventByTag, type EventInfo } from "@/lib/events"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { appendEventLeadToSheet } from "@/lib/google-sheets"
 import { handleSlotReply, makeOffer } from "@/lib/slot-offer"
+import { captureFromChannelSoon } from "@/lib/appointment-capture"
 import { detectProject, projectUrl, type Project } from "@/lib/projects"
 import Anthropic from "@anthropic-ai/sdk"
 import { stopOnAbuse } from "@/lib/abusive-message"
@@ -699,6 +700,9 @@ export async function POST(req: Request) {
         data: { type: channel, title: `${channel} recibido — Sofía respondió`, description: `Escribió: "${body.slice(0, 140)}"\nSofía: "${reply.slice(0, 200)}"`, contactId: contact.id },
       }),
     ])
+
+    // If the client just agreed to a day and time, put it in Catherine's calendar.
+    captureFromChannelSoon(isWhatsApp ? "whatsapp" : "sms", contact.id, channel, reply)
 
     return new Response(`<Response></Response>`, { headers: { "Content-Type": "text/xml" } })
   } catch (e: any) {

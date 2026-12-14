@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { calendarOwnerId } from "@/lib/appointment-capture"
 import { sendEmail } from "@/lib/email"
 import { sendSMS } from "@/lib/sms"
 import { isAssignedToPartner } from "@/lib/referral"
@@ -220,7 +221,7 @@ export async function bookCallForContact(contactId: string, start: Date, channel
   const { slots, slotMinutes } = await getOpenSlots(dateStr)
   if (!slots.includes(hhmm)) return null
 
-  const agent = await prisma.user.findFirst({ where: { isActive: true }, select: { id: true } })
+  const agent = await calendarOwnerId().then(id => (id ? { id } : null))
   const cfg = await prisma.aIConfig.findFirst({ select: { realtorEmail: true, realtorPhone: true, realtorName: true } }).catch(() => null)
   const name = `${contact.firstName} ${contact.lastName || ""}`.trim()
   const when = formatEastern(start)

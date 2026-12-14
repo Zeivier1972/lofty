@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { readMetaWebhook } from "@/lib/meta-webhook"
 import { prisma } from "@/lib/prisma"
+import { captureFromChannelSoon } from "@/lib/appointment-capture"
 import { detectKeyword, deliverLeadMagnet } from "@/lib/lead-magnet-delivery"
 import {
   sendInstagramDM, replyToComment, verifyWebhookToken, sendCommentGreeting, publicReplyToComment,
@@ -392,6 +393,7 @@ export async function POST(req: Request) {
           if (!result) continue
 
           await sendInstagramDM(igUserId, result.reply)
+          captureFromChannelSoon("instagram", convo.contactId, "Instagram", result.reply, text)
 
           if (result.sendProperties) {
             const listings = await getMatchingProperties(convo.intent)

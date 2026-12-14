@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { calendarOwnerId } from "@/lib/appointment-capture"
 import { isAssignedToPartner } from "@/lib/referral"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { sendEmail } from "@/lib/email"
@@ -95,8 +96,8 @@ export async function POST(req: Request) {
       })
     }
 
-    // Get the agent user (first user or admin)
-    const agent = await prisma.user.findFirst({ where: { isActive: true } })
+    // Catherine's login, so the booking shows in her calendar
+    const agent = await calendarOwnerId().then(id => (id ? { id } : null))
     const aiCfg = await prisma.aIConfig.findFirst({ select: { realtorEmail: true, realtorPhone: true, realtorName: true, zoomLink: true } })
     const zoomLink = aiCfg?.zoomLink || "https://zoom.us/j/9840963033"
     const meetingLocation = meetingType === "ZOOM" ? `Zoom — ${zoomLink}` : "Teléfono"
