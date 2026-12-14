@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Tv, Loader2, RefreshCw, Pause, Play, AlertTriangle, Info, BarChart3 } from "lucide-react"
+import NewCampaign from "./new-campaign"
 
 type Advertiser = { id: string; name: string; url: string }
 type Campaign = {
@@ -107,7 +108,7 @@ export default function VibeClient() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><Tv className="h-6 w-6 text-indigo-600" /> Vibe — anuncios en TV</h1>
-          <p className="text-sm text-gray-500 mt-1">Tus campañas de TV por streaming, resultados y pausa/reactivación. Lanzar campañas nuevas se hace dentro de Vibe.</p>
+          <p className="text-sm text-gray-500 mt-1">Tus campañas de TV por streaming: crea borradores, mira resultados y pausa o reactiva. Publicar (salir al aire) se hace dentro de Vibe.</p>
         </div>
         <button onClick={load} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50">
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Actualizar
@@ -129,6 +130,8 @@ export default function VibeClient() {
 
       {configured && (
         <>
+          {advertisers.length > 0 && <NewCampaign advertisers={advertisers} onCreated={load} />}
+
           <section className="rounded-xl border bg-white">
             <div className="p-4 border-b flex items-center justify-between">
               <h2 className="font-semibold">Campañas {advertisers.length > 0 && <span className="text-gray-400 font-normal text-sm">· {advertisers.map(a => a.name).join(", ")}</span>}</h2>

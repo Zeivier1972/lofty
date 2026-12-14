@@ -9,7 +9,7 @@
  * Revision 2027-01-01 is experimental until it ships on 2027-01-01; switch the
  * variable then.
  *
- * This client never publishes campaigns: the app was created without
+ * This client creates campaign DRAFTS but never publishes them: the app was created without
  * `campaigns:publish`, and there is deliberately no publish helper here.
  */
 
@@ -46,6 +46,12 @@ export class VibeError extends Error {
 }
 
 let cached: { token: string; expiresAt: number } | null = null
+
+/** Vibe puts field-level problems in error.detail.validation (string[]) on 400/422. */
+function validationList(detail: any): string[] {
+  const v = detail?.validation
+  return Array.isArray(v) ? v.map(String).slice(0, 6) : []
+}
 
 /** RFC 6749 §2.3.1: percent-encode id and secret, then base64 "id:secret". */
 function basicAuth(id: string, secret: string) {
@@ -119,9 +125,9 @@ export async function vibeFetch<T = any>(path: string, init: { method?: string; 
       res.status === 403 && err.type === "insufficient_scope"
         ? `La app de Vibe no tiene el permiso "${err.detail?.required || "?"}".`
       : res.status === 429 ? "Vibe está limitando las solicitudes. Intenta de nuevo en un minuto."
-      : res.status === 422 ? `Vibe no permitió el cambio: ${err.message || "estado no válido"}.`
+      : res.status === 422 ? `Vibe no lo aceptó: ${[err.message, ...validationList(err.detail)].filter(Boolean).join(" · ") || "datos no válidos"}.`
       : res.status === 404 ? "Vibe no encontró ese recurso."
-      : err.message || `Error de Vibe (${res.status}).`
+      : [err.message, ...validationList(err.detail)].filter(Boolean).join(" · ") || `Error de Vibe (${res.status}).`
     console.error("[vibe]", init.method || "GET", path, res.status, err.type, err.request_id)
     throw new VibeError(msg, res.status, err.type)
   }
@@ -255,4 +261,171 @@ export async function summarizeReport(downloadUrl: string) {
 
   const days = Array.from(byDay.values()).map(d => ({ ...d, spend: r2(d.spend) })).sort((a, b) => a.date.localeCompare(b.date))
   return { campaigns, totals, days }
+}
+
+// ─── Campaign drafts (never published from the CRM) ────────────────────────
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const isUuid = (s: unknown): s is string => typeof s === "string" && UUID.test(s)
+
+/** Goals the CRM offers, with the optimization types Vibe accepts for each. */
+export const DRAFT_GOALS = {
+  AWARENESS: ["CPM", "COST_PER_UNIQUE_HOUSEHOLD"],
+  TRAFFIC: ["COST_PER_SESSION"],
+  LEADS: ["COST_PER_LEAD"],
+} as const
+export type DraftGoal = keyof typeof DRAFT_GOALS
+
+export const DAYPART_PRESETS = ["ANY_TIME_ANY_DAY", "PRIMETIME", "AFTER_WORK", "WORK_HOURS", "WEEKEND", "WORK_DAYS"] as const
+const GEO_KEYS = { REGION: "regions", CITY: "cities", METRO: "metro_codes", ZIPCODE: "zip_codes" } as const
+export type GeoType = keyof typeof GEO_KEYS
+export type GeoPick = { id: string; type: GeoType; label?: string }
+
+export type VibeGeo = { id: string; label: string; reach: number; type: string }
+
+/** Search places Vibe can target. Only types a strategy's geo targeting accepts. */
+export async function searchGeo(search: string): Promise<VibeGeo[]> {
+  const q = search.trim()
+  if (q.length < 2) return []
+  const page = await vibeFetch<Page<VibeGeo>>("/geo/locations", { query: { search: q.slice(0, 80), limit: 40 } })
+  return (page?.data || []).filter(g => g.type in GEO_KEYS)
+}
+
+export type VibeCreative = {
+  id: string; advertiser_id: string; name: string; type: "VIDEO" | "VAST"
+  approval_status: "PROCESSING" | "PENDING_REVIEW" | "AUTHORIZED" | "BLOCKED"
+  approval_details: string | null; asset_url: string | null; created_at: string
+}
+
+export const listCreatives = (advertiserId: string) =>
+  listAll<VibeCreative>("/creatives", { advertiser_id: advertiserId }, 300)
+
+/** Step 1 of a video creative: get a presigned S3 POST target. */
+export function getCreativeUploadUrl(advertiserId: string) {
+  if (!isUuid(advertiserId)) throw new VibeError("Anunciante no válido.", 400)
+  return vibeFetch<{ upload_url: string; fields: Record<string, string>; upload_id: string; expires_at: string }>(
+    "/creatives/upload-url", { query: { advertiser_id: advertiserId } })
+}
+
+/** Step 2: multipart POST to S3 — policy fields, then Content-Type once, then the file last. */
+export async function uploadVideoToVibe(target: { upload_url: string; fields: Record<string, string> }, video: Blob, filename: string) {
+  const u = new URL(target.upload_url)
+  if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new VibeError("URL de subida no válida.", 502)
+  const form = new FormData()
+  for (const [k, v] of Object.entries(target.fields || {})) if (k.toLowerCase() !== "content-type") form.append(k, v)
+  form.append("Content-Type", "video/mp4")
+  form.append("file", video, filename)
+  const res = await fetch(target.upload_url, { method: "POST", body: form, cache: "no-store" })
+  if (res.status !== 204 && !res.ok) {
+    const t = (await res.text().catch(() => "")).slice(0, 300)
+    console.error("[vibe] S3 upload", res.status, t.replace(/<[^>]+>/g, " ").trim())
+    throw new VibeError(`Vibe no aceptó el archivo de video (${res.status}). Debe ser MP4 de 100 KB a 500 MB.`, 502)
+  }
+}
+
+/** Step 3: register the creative. Vibe answers {status:"processing"} (202) until transcoding ends. */
+export async function registerVideoCreative(advertiserId: string, name: string, uploadId: string) {
+  if (!isUuid(advertiserId) || !isUuid(uploadId)) throw new VibeError("Datos de video no válidos.", 400)
+  const data = await vibeFetch<VibeCreative | { status: "processing"; upload_id: string }>("/creatives/video", {
+    method: "POST", body: { advertiser_id: advertiserId, name: name.slice(0, 150) || "Video CRM", upload_id: uploadId },
+  })
+  if ((data as any)?.status === "processing") return { processing: true as const }
+  return { processing: false as const, creative: data as VibeCreative }
+}
+
+export type DraftInput = {
+  advertiserId: string
+  name: string
+  goal: DraftGoal
+  optimizationType: string
+  optimizationValue: number
+  budget: number
+  budgetType: "DAILY" | "GLOBAL"
+  startsAt: string // ISO
+  endsAt: string | null // ISO
+  geo: GeoPick[]
+  daypart: (typeof DAYPART_PRESETS)[number]
+  creativeIds: string[]
+}
+
+/** Checks the CRM can make before calling Vibe; returns Spanish problems. */
+export function checkDraft(d: DraftInput): string[] {
+  const p: string[] = []
+  if (!isUuid(d.advertiserId)) p.push("Elige el anunciante.")
+  if (!d.name || d.name.trim().length < 10 || d.name.trim().length > 100) p.push("El nombre debe tener entre 10 y 100 caracteres.")
+  const types = DRAFT_GOALS[d.goal] as readonly string[] | undefined
+  if (!types) p.push("Objetivo no válido.")
+  else if (!types.includes(d.optimizationType)) p.push("Ese tipo de optimización no corresponde al objetivo.")
+  if (!(d.optimizationValue >= 1) || Math.round(d.optimizationValue * 100) !== d.optimizationValue * 100) p.push("La meta de costo debe ser al menos $1 (máx. 2 decimales).")
+  if (!Number.isInteger(d.budget) || d.budget < 1) p.push("El presupuesto debe ser un número entero en dólares.")
+  const start = Date.parse(d.startsAt), end = d.endsAt ? Date.parse(d.endsAt) : NaN
+  if (!Number.isFinite(start)) p.push("Fecha de inicio no válida.")
+  if (d.endsAt && !(end > start)) p.push("La fecha de fin debe ser después del inicio.")
+  if (d.budgetType === "GLOBAL" && !d.endsAt) p.push("Con presupuesto total necesitas fecha de fin.")
+  if (Number.isFinite(start) && Number.isFinite(end)) {
+    const days = Math.round((end - start) / 86_400_000) // start 00:00 → end 23:59 ≈ whole days
+    const perDay = d.budgetType === "DAILY" ? d.budget : d.budget / Math.max(1, days)
+    if (perDay < 50) p.push(`Vibe pide al menos $50 por día (este plan da ${perDay.toFixed(2)} por día).`)
+  } else if (d.budgetType === "DAILY" && d.budget < 50) p.push("Vibe pide al menos $50 por día.")
+  if (!d.geo.length) p.push("Agrega al menos una zona.")
+  if (d.geo.some(g => !(g.type in GEO_KEYS) || !g.id)) p.push("Zona no válida.")
+  if (!DAYPART_PRESETS.includes(d.daypart)) p.push("Horario no válido.")
+  if (d.creativeIds.some(id => !isUuid(id))) p.push("Video no válido.")
+  return p
+}
+
+function geoTargeting(geo: GeoPick[]) {
+  const out: Record<string, { include: string[] }> = {}
+  for (const g of geo) {
+    const key = GEO_KEYS[g.type]
+    ;(out[key] ||= { include: [] }).include.push(g.id)
+  }
+  return out
+}
+
+/**
+ * Create a DRAFT campaign plus one strategy (budget, dates, areas, schedule,
+ * videos). Nothing airs or spends until someone publishes it inside Vibe.
+ * If the strategy is refused, the empty draft is deleted again.
+ */
+export async function createDraftCampaign(d: DraftInput) {
+  const problems = checkDraft(d)
+  if (problems.length) throw new VibeError(problems.join(" "), 400)
+
+  const campaign = await vibeFetch<VibeCampaign>("/campaigns", {
+    method: "POST",
+    body: {
+      advertiser_id: d.advertiserId,
+      name: d.name.trim(),
+      goal: d.goal,
+      optimization_goal: { type: d.optimizationType, value: d.optimizationValue },
+      countries: ["USA"],
+      attribution_window: "SEVEN_DAYS",
+    },
+  })
+
+  try {
+    const strategy = await vibeFetch<{ id: string; name: string; creative_ids: string[] }>("/strategies", {
+      method: "POST",
+      body: {
+        campaign_id: campaign.id,
+        name: `${d.name.trim()} — TV`.slice(0, 100),
+        budget: d.budget,
+        budget_type: d.budgetType,
+        starts_at: d.startsAt,
+        ends_at: d.endsAt,
+        targeting: {
+          geo: geoTargeting(d.geo),
+          devices: ["TV"],
+          dayparting: { preset: d.daypart },
+        },
+        creative_ids: d.creativeIds,
+      },
+    })
+    return { campaign, strategy }
+  } catch (e) {
+    try { await vibeFetch(`/campaigns/${campaign.id}`, { method: "DELETE" }) }
+    catch { console.error("[vibe] could not delete empty draft", campaign.id) }
+    throw e
+  }
 }
