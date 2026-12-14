@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, BellRing, CheckCircle2 } from "lucide-react"
 import { SOFLA_CITIES } from "@/lib/sofla-cities"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const MAX_PRICES: [string, number][] = [
   ["Hasta $300,000", 300000],
@@ -43,6 +44,7 @@ export default function SubscribeForm({ defaultCity }: { defaultCity: string }) 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos guardar tu alerta.")
       try { (window as any).fbq?.("track", "Lead", { content_name: "Bajas de precio — alerta" }) } catch {}
+      trackVibe("lead")
       setDone(true)
     } catch (err: any) {
       setError(err.message)

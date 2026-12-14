@@ -12,6 +12,7 @@ import { Loader2, ArrowRight, CheckCircle2, TrendingUp, Home, Wallet } from "luc
 import { compareRentBuy, priceForRent, usd, RVB } from "@/lib/rent-vs-buy"
 import { SOFLA_CITIES } from "@/lib/sofla-cities"
 import BookingForm from "../primera-casa/booking-form"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const DOWN = [
   [0.035, "3.5% (FHA)"],
@@ -110,6 +111,7 @@ export default function Calculator({ ratePct, whatsappUrl }: { ratePct: number; 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos guardar tus datos.")
       try { (window as any).fbq?.("track", "Lead", { content_name: "Renta o compra — calculadora" }) } catch {}
+      trackVibe("lead")
       setSaved(true)
       setTimeout(() => document.getElementById("agenda")?.scrollIntoView({ behavior: "smooth" }), 50)
     } catch (err: any) {

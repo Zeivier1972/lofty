@@ -14,7 +14,7 @@ import { PROJECTS } from "@/lib/projects"
 import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import { brandBlock } from "@/lib/brand"
 import { synthesizeVoice, wordTimings, setJob, pickMusic, projectImages } from "@/lib/faceless-video"
-import { renderShort, buildCaptions, estimateWords, ffmpegPath } from "@/lib/local-video"
+import { renderShort, buildCaptions, estimateWords, ffmpegPath, type VideoFormat } from "@/lib/local-video"
 
 const BASE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 const OWN_HOSTS = ["catherinegomezrealtor.com", "www.catherinegomezrealtor.com"]
@@ -250,11 +250,18 @@ export async function startListingVideo(opts: {
   language: "es" | "en"
   label: string
   place?: string
+  /** "horizontal" = 1920×1080 for TV (Vibe), YouTube; default vertical Reels/TikTok. */
+  format?: VideoFormat
 }): Promise<string> {
   const images = opts.images.slice(0, 12)
   if (images.length < 3) throw new Error("Hacen falta al menos 3 fotos para el video.")
+  const format: VideoFormat = opts.format === "horizontal" ? "horizontal" : "vertical"
   const voice = await synthesizeVoice(opts.script.voice)
   const total = Math.round((voice.seconds + 1.2) * 10) / 10
+  // Vibe (TV) accepts spots of 5–90 seconds; refuse before spending a render.
+  if (format === "horizontal" && total > 90) {
+    throw new Error(`La narración dura ${Math.round(total)} segundos y los anuncios de TV en Vibe pueden durar hasta 90. Acorta el guion.`)
+  }
   const slots = Math.max(4, Math.min(images.length, Math.round(total / 3.5)))
   const id = randomUUID().replace(/-/g, "").slice(0, 20)
   await setJob(id, { status: "rendering", startedAt: new Date().toISOString() })
@@ -271,10 +278,11 @@ export async function startListingVideo(opts: {
         hook: opts.script.hook, captions, cta: opts.script.cta,
         title, label: opts.label.slice(0, 40) || "Catherine Gomez Realtor",
         music,
+        format,
       })
       const row = await prisma.generatedMedia.create({ data: { mimeType: "video/mp4", data: mp4 } })
       await setJob(id, { status: "succeeded", url: `${BASE}/api/media/${row.id}.mp4` })
-      console.log(`[listing-video] ${id} done — ${(mp4.length / 1e6).toFixed(1)} MB, ${total}s, voice ${voice.provider}`)
+      console.log(`[listing-video] ${id} done — ${format}, ${(mp4.length / 1e6).toFixed(1)} MB, ${total}s, voice ${voice.provider}`)
     } catch (e: any) {
       console.error(`[listing-video] ${id} failed:`, e)
       await setJob(id, { status: "failed", error: String(e?.message || e).slice(0, 300) })

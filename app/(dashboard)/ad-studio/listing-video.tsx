@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Link2, Loader2, Clapperboard, Check, X, Download, Save, Wand2, Info } from "lucide-react"
+import { Link2, Loader2, Clapperboard, Check, X, Download, Save, Wand2, Info, Tv } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Info = { url: string; title: string; description: string; price: string; details: string; images: string[]; own: boolean }
@@ -23,6 +23,9 @@ export default function ListingVideo() {
   const [videoUrl, setVideoUrl] = useState("")
   const [status, setStatus] = useState("")
   const [saved, setSaved] = useState(false)
+  const [format, setFormat] = useState<"vertical" | "horizontal">("vertical")
+  const [madeFormat, setMadeFormat] = useState<"vertical" | "horizontal">("vertical")
+  const [vibe, setVibe] = useState<{ state: "idle" | "busy" | "done" | "error"; msg?: string }>({ state: "idle" })
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
@@ -60,9 +63,9 @@ export default function ListingVideo() {
 
   async function render() {
     if (!script || !info) return
-    setError(""); setVideoUrl(""); setSaved(false); setStatus("rendering")
+    setError(""); setVideoUrl(""); setSaved(false); setVibe({ state: "idle" }); setStatus("rendering"); setMadeFormat(format)
     try {
-      const d = await call({ action: "render", images: allPhotos(), script, language, label: info.title.split(/[|–—-]/)[0].trim(), place: `${info.title} ${info.details}` })
+      const d = await call({ action: "render", images: allPhotos(), script, language, label: info.title.split(/[|–—-]/)[0].trim(), place: `${info.title} ${info.details}`, format })
       setRenderId(d.renderId)
       if (timer.current) clearInterval(timer.current)
       timer.current = setInterval(async () => {
@@ -81,6 +84,27 @@ export default function ListingVideo() {
       body: JSON.stringify({ platform: "INSTAGRAM", postType: "REEL", content: `${script.caption}\n\n👉 ${info?.url || ""}`.trim(), mediaUrl: videoUrl, aiGenerated: true, prompt: `Video desde enlace: ${info?.title || ""}` }),
     })
     if (r.ok) setSaved(true)
+  }
+
+  /** Upload the finished horizontal video to Vibe as a TV creative (Vibe reviews it before it can air). */
+  async function sendToVibe() {
+    if (!videoUrl) return
+    setVibe({ state: "busy", msg: "Enviando a Vibe…" })
+    try {
+      const name = `${(info?.title || "Video CRM").split(/[|–—-]/)[0].trim()} — TV`.slice(0, 140)
+      const post = (u: string, body: any) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Error de Vibe"); return d })
+      const first = await post("/api/vibe/creatives/from-media", { mediaUrl: videoUrl, name })
+      let d = first
+      const started = Date.now()
+      while (d.processing) {
+        setVibe({ state: "busy", msg: "Vibe está procesando el video (unos minutos)…" })
+        if (Date.now() - started > 15 * 60_000) throw new Error("Vibe tardó demasiado. Revisa el video en Vibe más tarde.")
+        await new Promise(r => setTimeout(r, 10_000))
+        d = await post("/api/vibe/creatives/register", { advertiserId: first.advertiserId, name, uploadId: first.uploadId })
+      }
+      setVibe({ state: "done", msg: d.creative?.approval_status === "AUTHORIZED" ? "Aprobado por Vibe." : "Vibe lo está revisando antes de que pueda salir al aire." })
+    } catch (e: any) { setVibe({ state: "error", msg: e.message }) }
   }
 
   const toggle = (img: string) => setPicked(p => p.includes(img) ? p.filter(x => x !== img) : [...p, img])
@@ -145,6 +169,9 @@ export default function ListingVideo() {
             <label className="block"><span className="text-xs font-medium text-gray-600">Estilo</span>
               <select value={style} onChange={e => setStyle(e.target.value as "ad" | "tour")} className="mt-1 block border rounded-lg px-3 py-2 text-sm">
                 <option value="ad">Anuncio directo</option><option value="tour">Recorrido</option></select></label>
+            <label className="block"><span className="text-xs font-medium text-gray-600">Formato</span>
+              <select value={format} onChange={e => setFormat(e.target.value as "vertical" | "horizontal")} className="mt-1 block border rounded-lg px-3 py-2 text-sm">
+                <option value="vertical">Vertical 9:16 — Reels, TikTok</option><option value="horizontal">Horizontal 16:9 — TV (Vibe), YouTube</option></select></label>
             <button onClick={write} disabled={writing}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-lofty-600 hover:bg-lofty-700 text-white text-sm font-medium disabled:opacity-60">
               {writing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />} {script ? "Escribir otro guion" : "Escribir guion"}
@@ -177,16 +204,27 @@ export default function ListingVideo() {
 
       {videoUrl && (
         <div className="bg-white rounded-xl border p-4 md:p-5 flex flex-col md:flex-row gap-4">
-          <video src={videoUrl} controls className="w-full md:w-64 aspect-[9/16] rounded-lg bg-black" />
+          <video src={videoUrl} controls className={cn("w-full rounded-lg bg-black", madeFormat === "horizontal" ? "md:w-[28rem] aspect-video" : "md:w-64 aspect-[9/16]")} />
           <div className="space-y-2 text-sm">
-            <p className="font-medium text-gray-900">¡Video listo! (vertical 9:16 para Reels, TikTok y Facebook)</p>
+            <p className="font-medium text-gray-900">{madeFormat === "horizontal" ? "¡Video listo! (horizontal 16:9 para TV en Vibe y YouTube)" : "¡Video listo! (vertical 9:16 para Reels, TikTok y Facebook)"}</p>
             <p className="text-xs text-gray-500">Descárgalo: el CRM lo guarda solo 14 días.</p>
             <a href={videoUrl} download target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-lofty-700 hover:underline"><Download className="w-4 h-4" /> Descargar video</a>
-            <div>
+            {madeFormat === "horizontal" && (
+              <div className="space-y-1">
+                <button onClick={sendToVibe} disabled={vibe.state === "busy" || vibe.state === "done"}
+                  className="inline-flex items-center gap-1.5 text-indigo-700 hover:underline disabled:no-underline disabled:text-gray-500">
+                  {vibe.state === "busy" ? <Loader2 className="w-4 h-4 animate-spin" /> : vibe.state === "done" ? <Check className="w-4 h-4 text-green-600" /> : <Tv className="w-4 h-4" />}
+                  {vibe.state === "busy" ? vibe.msg : vibe.state === "done" ? "Enviado a Vibe" : "Enviar a Vibe (anuncio de TV)"}
+                </button>
+                {vibe.state === "done" && <p className="text-xs text-gray-500">{vibe.msg} Elígelo en Marketing → Vibe (TV) → Nueva campaña.</p>}
+                {vibe.state === "error" && <p className="text-xs text-red-600">{vibe.msg}</p>}
+              </div>
+            )}
+            {madeFormat === "vertical" && <div>
               <button onClick={saveDraft} disabled={saved} className="inline-flex items-center gap-1.5 text-lofty-700 hover:underline disabled:text-green-600">
                 {saved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />} {saved ? "Guardado como borrador en Redes sociales" : "Guardar como borrador (Instagram Reel)"}
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       )}

@@ -10,7 +10,8 @@ import { checkUrl, listingVideoConfigured, readListing, startListingVideo, write
  * Video from a listing link, in three steps so Catherine can check each one:
  *   { action: "read", url }                          → page title, price, details, photos
  *   { action: "script", info, extra, language, style } → editable narration
- *   { action: "render", images, script, language, label } → "ff_<id>"
+ *   { action: "render", images, script, language, label, format } → "ff_<id>"
+ *     format "horizontal" = 1920×1080 TV spot (Vibe); default vertical 9:16.
  * GET ?id=ff_<id> → render status / video URL.
  */
 export async function POST(req: Request) {
@@ -53,7 +54,8 @@ export async function POST(req: Request) {
       if (script.voice.split(/\s+/).length < 15) return NextResponse.json({ error: "La narración es muy corta." }, { status: 400 })
       const images: string[] = (Array.isArray(body.images) ? body.images : []).map(String)
         .filter((x: string) => { try { checkUrl(x); return true } catch { return false } })
-      const renderId = await startListingVideo({ images, script, language, label: String(body.label || ""), place: String(body.place || "") })
+      const renderId = await startListingVideo({ images, script, language, label: String(body.label || ""), place: String(body.place || ""),
+        format: body.format === "horizontal" ? "horizontal" : "vertical" })
       return NextResponse.json({ renderId })
     }
 

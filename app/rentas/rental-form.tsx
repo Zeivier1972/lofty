@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from "react"
 import { CheckCircle2, Loader2 } from "lucide-react"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const BEDROOMS = ["Estudio", "1", "2", "3", "4+"]
 const BUDGETS = ["Menos de $2,000", "$2,000 – $2,500", "$2,500 – $3,000", "$3,000 – $4,000", "Más de $4,000"]
@@ -91,6 +92,7 @@ export default function RentalForm({ citySlug, cityName, waUrl }: {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No pudimos enviar tu solicitud.")
       try { (window as any).fbq?.("track", "Lead", { content_name: `Rentas ${cityName || "South Florida"}` }) } catch {}
+      trackVibe("lead")
       setDone(true)
     } catch (err: any) {
       setError(err.message || "No pudimos enviar tu solicitud.")

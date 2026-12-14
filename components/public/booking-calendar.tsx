@@ -23,6 +23,7 @@ import {
   getDay, isSameDay, isToday, isBefore, startOfDay,
 } from "date-fns"
 import { es } from "date-fns/locale"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const DAYS_ES = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
 const MIAMI_TZ = "America/New_York"
@@ -188,6 +189,7 @@ export default function BookingCalendar({
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "No se pudo agendar")
       try { (window as any).fbq?.("track", "Schedule", { content_name: topic }) } catch {}
+      trackVibe("lead")
       setDone(true)
     } catch (err: any) {
       setError(err.message || "Error al agendar. Intente de nuevo.")

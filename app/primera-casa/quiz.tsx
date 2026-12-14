@@ -14,6 +14,7 @@ import { useMemo, useState } from "react"
 import { ArrowLeft, ArrowRight, Loader2, CheckCircle2, AlertCircle } from "lucide-react"
 import { CREDIT_BANDS, estimate, usd, type CreditBand } from "./estimate"
 import BookingForm from "./booking-form"
+import { trackVibe } from "@/components/vibe-pixel"
 
 const AREAS = ["Miami-Dade", "Broward", "Palm Beach", "Orlando / Centro de Florida", "Aún no lo sé"]
 const TIMING = ["En los próximos 3 meses", "En 3 a 6 meses", "En 6 a 12 meses", "Solo estoy explorando"]
@@ -167,6 +168,7 @@ export default function Quiz({ whatsappUrl }: { whatsappUrl: string }) {
       if (!res.ok) throw new Error(data.error || "No pudimos guardar tu resultado.")
       // Browser-side Lead for the Pixel (the server sends the CAPI Lead too).
       try { (window as any).fbq?.("track", "Lead", { content_name: "Primera Casa — calculadora" }) } catch {}
+      trackVibe("lead")
       setShowResult(true)
       setTimeout(() => document.getElementById("resultado")?.scrollIntoView({ behavior: "smooth" }), 50)
     } catch (err: any) {
