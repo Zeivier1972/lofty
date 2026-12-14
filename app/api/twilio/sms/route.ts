@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { captureFromChannelSoon } from "@/lib/appointment-capture"
 import { chatWithAI } from "@/lib/ai-agent"
 import { sendSMS } from "@/lib/sms"
 import { handleSlotReply } from "@/lib/slot-offer"
@@ -179,6 +180,9 @@ export async function POST(req: Request) {
     prisma.activity.create({
       data: { type: "SMS", title: "Sofía replied via SMS", description: reply.slice(0, 200), contactId: contact.id },
     }).catch(() => {})
+
+    // If the client just agreed to a day and time, put it in Catherine's calendar.
+    captureFromChannelSoon("sms", contact.id, "SMS", reply)
 
     // Update score on inbound SMS reply
     scoreContact(contact.id).catch(() => {})

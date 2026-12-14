@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { captureAppointmentFromConversation, turnsFromCallTranscript } from "@/lib/appointment-capture"
 import { isAssignedToPartner } from "@/lib/referral"
 import { handleCallOutcome } from "@/lib/lead-flow"
 import { triggerOutboundCall } from "@/lib/vapi"
@@ -441,6 +442,12 @@ export async function POST(req: Request) {
           where: { id: contactId },
           data: { lastContacted: new Date() },
         })
+
+        // If the client agreed to a day and time on the call, put it in Catherine's calendar.
+        if (transcript) {
+          captureAppointmentFromConversation({ contactId, channel: "llamada", turns: turnsFromCallTranscript(transcript), wholeConversation: true })
+            .catch(e => console.error("[VAPI webhook] appointment capture failed:", e))
+        }
 
         // Trigger automated lead flow based on call outcome
         handleCallOutcome(contactId, endedReason, duration).catch(e =>

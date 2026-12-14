@@ -4,6 +4,7 @@ import { tagsForFormLead, campaignLabelTag } from "@/lib/facebook-form-tags"
 import { NextResponse } from "next/server"
 import { readMetaWebhook } from "@/lib/meta-webhook"
 import { prisma } from "@/lib/prisma"
+import { captureFromChannelSoon } from "@/lib/appointment-capture"
 import { detectKeyword, deliverLeadMagnet } from "@/lib/lead-magnet-delivery"
 import {
   getFacebookUserProfile,
@@ -566,6 +567,7 @@ export async function POST(req: Request) {
           if (!result) continue
 
           await sendFacebookMessage(psid, result.reply)
+          captureFromChannelSoon("facebook", convo.contactId, "Messenger", result.reply, text)
 
           if (result.sendPreConstruction) {
             const aiConfig = await prisma.aIConfig.findFirst()
@@ -985,6 +987,7 @@ export async function POST(req: Request) {
               console.error(`[FB non-bot DM] reply NOT delivered to ${psid} — see the [FB] error above`)
               continue
             }
+            captureFromChannelSoon("facebook", contact.id, "Messenger", result.reply, text)
 
             // Follow through on what the reply promised, so Sofía does not say she
             // is sending options and then send nothing.

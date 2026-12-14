@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
+import { captureAppointmentFromConversation } from "@/lib/appointment-capture"
 import { recordSofiaEvent } from "@/lib/sofia-metrics"
 import { sendSMS } from "@/lib/sms"
 import { searchIdxListings, buildDisplayAddress, fetchPrimaryPhotos, fetchListingByKey } from "@/lib/bridge"
@@ -301,6 +302,11 @@ REGLAS:
       }).catch(() => {})
       // Keep the lead's notes + search preferences up to date from the chat.
       if (analysis) void saveProfile(contactId, analysis)
+      // If the visitor agreed to a day and time, put it in Catherine's calendar.
+      void captureAppointmentFromConversation({
+        contactId, channel: "chat del sitio",
+        turns: [...messages.map(m => ({ from: (m.role === "user" ? "client" : "sofia") as "client" | "sofia", text: m.content })), { from: "sofia" as const, text: reply }],
+      })
     }
 
     return NextResponse.json({ reply, listings, projectsUrl, contactId, bookUrl })

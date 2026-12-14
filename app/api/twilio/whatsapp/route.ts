@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { captureFromChannelSoon } from "@/lib/appointment-capture"
 import { chatWithAI } from "@/lib/ai-agent"
 import { sendWhatsApp } from "@/lib/sms"
 import { handleLeadEngaged, notifyAgentOfLeadReply } from "@/lib/lead-flow"
@@ -92,6 +93,9 @@ export async function POST(req: Request) {
     }).catch(() => {})
 
     // Move to Warm pipeline, pause drip enrollments, notify Catherine
+    // If the client just agreed to a day and time, put it in Catherine's calendar.
+    captureFromChannelSoon("whatsapp", contact.id, "WhatsApp", reply)
+
     handleLeadEngaged(contact.id, "WhatsApp", body).catch(() => {})
 
     // Notify Catherine directly by SMS + email

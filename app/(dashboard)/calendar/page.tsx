@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
+import { calendarOwnerId } from "@/lib/appointment-capture"
 import CalendarClient from "./calendar-client"
 
 export default async function CalendarPage() {
@@ -20,9 +21,14 @@ export default async function CalendarPage() {
     const from = new Date(now.getFullYear(), now.getMonth() - 2, 1)
     const to = new Date(now.getFullYear(), now.getMonth() + 13, 1)
 
+    // Sofía's bookings used to be saved under whichever user came first, so
+    // they could be missing here. Show this login's, the calendar owner's
+    // (Catherine) and unassigned appointments.
+    const ownerId = await calendarOwnerId()
+    const mine = [userId, ownerId].filter(Boolean) as string[]
     appointments = await prisma.appointment.findMany({
       where: {
-        ...(userId && { userId }),
+        ...(mine.length && { OR: [{ userId: { in: mine } }, { userId: null }] }),
         startTime: { gte: from, lt: to },
         status: { not: "CANCELLED" },
       },
