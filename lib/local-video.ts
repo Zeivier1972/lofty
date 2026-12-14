@@ -4,8 +4,9 @@ import { tmpdir } from "os"
 import { join } from "path"
 
 /**
- * Renders a 1080×1920 Short on our own server with ffmpeg — no Creatomate,
- * no HeyGen. Stills get a slow push-in, clips are cropped to vertical, the
+ * Renders a 1080×1920 Short (or, with format "horizontal", a 1920×1080 TV
+ * spot) on our own server with ffmpeg — no Creatomate, no HeyGen. Stills get
+ * a slow push-in, clips are cropped to the frame, the
  * voiceover is laid on top, and the hook, word captions, closing call to
  * action and brand line are burned in.
  */
@@ -16,6 +17,26 @@ export type Caption = { start: number; end: number; text: string }
 const W = 1080
 const H = 1920
 const FPS = 30
+
+export type VideoFormat = "vertical" | "horizontal"
+
+/**
+ * Frame size and text layout per format. Horizontal is a 16:9 TV/CTV spot
+ * (Vibe wants 16:9, >= 1280 px wide, constant fps): smaller masthead, wider
+ * lines, text kept inside the TV-safe area.
+ */
+const LAYOUT = {
+  vertical: {
+    w: 1080, h: 1920, titleMax: 330, titleY: 0.035,
+    hook: { wrap: 20, size: 86, y: 0.25 }, cap: { wrap: 24, size: 66, y: 0.70 },
+    cta: { wrap: 16, size: 110, y: 0.40 }, label: { size: 50, y: 0.885 },
+  },
+  horizontal: {
+    w: 1920, h: 1080, titleMax: 150, titleY: 0.06,
+    hook: { wrap: 34, size: 74, y: 0.34 }, cap: { wrap: 44, size: 56, y: 0.74 },
+    cta: { wrap: 26, size: 96, y: 0.36 }, label: { size: 40, y: 0.88 },
+  },
+} as const
 
 export function ffmpegPath(): string | null {
   if (process.env.FFMPEG_PATH && existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH
@@ -120,9 +141,13 @@ export async function renderShort(opts: {
   label?: string
   /** Background music, ducked under the voice. */
   music?: { data: Buffer; ext: string }
+  /** "vertical" 1080×1920 (default, Reels/TikTok) or "horizontal" 1920×1080 (TV, Vibe, YouTube). */
+  format?: VideoFormat
 }): Promise<Buffer> {
   const ff = ffmpegPath()
   if (!ff) throw new Error("ffmpeg not available")
+  const L = LAYOUT[opts.format === "horizontal" ? "horizontal" : "vertical"]
+  const W = L.w, H = L.h
   const dir = mkdtempSync(join(tmpdir(), "short-"))
   try {
     const total = opts.seconds
@@ -175,25 +200,25 @@ export async function renderShort(opts: {
     const shadow = "shadowcolor=black@0.55:shadowx=3:shadowy=3"
     // Masthead: one giant condensed word across the top, the whole video.
     const title = (opts.title || "MIAMI").toUpperCase()
-    const titleSize = Math.min(330, Math.floor((W * 0.94) / Math.max(1, title.length * 0.47)))
+    const titleSize = Math.min(L.titleMax, Math.floor((W * 0.94) / Math.max(1, title.length * 0.47)))
     filters.push(`drawtext=fontfile='${FONT_TITLE}':textfile='${tf("title.txt", title)}':fontsize=${titleSize}:fontcolor=white@0.82:${shadow}:` +
-      `x=(w-text_w)/2:y=h*0.035`)
+      `x=(w-text_w)/2:y=h*${L.titleY}`)
     // Hook: elegant serif, first seconds, under the masthead.
-    filters.push(`drawtext=fontfile='${FONT_SERIF}':textfile='${tf("hook.txt", wrap(opts.hook, 20))}':fontsize=86:fontcolor=white:line_spacing=12:${shadow}:` +
-      `x=(w-text_w)/2:y=h*0.25:enable='between(t,0,3.3)'`)
+    filters.push(`drawtext=fontfile='${FONT_SERIF}':textfile='${tf("hook.txt", wrap(opts.hook, L.hook.wrap))}':fontsize=${L.hook.size}:fontcolor=white:line_spacing=12:${shadow}:` +
+      `x=(w-text_w)/2:y=h*${L.hook.y}:enable='between(t,0,3.3)'`)
     // Captions: serif, sentence case, soft shadow — no heavy outline.
     opts.captions.forEach((c, i) => {
       if (c.end <= 3.3 && c.start < 3.3) return
-      const f = tf(`c${i}.txt`, wrap(c.text, 24))
-      filters.push(`drawtext=fontfile='${FONT_SERIF_TEXT}':textfile='${f}':fontsize=66:fontcolor=white:line_spacing=10:${shadow}:` +
-        `x=(w-text_w)/2:y=h*0.70:enable='between(t,${Math.max(c.start, 3.3).toFixed(2)},${c.end.toFixed(2)})'`)
+      const f = tf(`c${i}.txt`, wrap(c.text, L.cap.wrap))
+      filters.push(`drawtext=fontfile='${FONT_SERIF_TEXT}':textfile='${f}':fontsize=${L.cap.size}:fontcolor=white:line_spacing=10:${shadow}:` +
+        `x=(w-text_w)/2:y=h*${L.cap.y}:enable='between(t,${Math.max(c.start, 3.3).toFixed(2)},${c.end.toFixed(2)})'`)
     })
     // Closing call to action.
-    filters.push(`drawtext=fontfile='${FONT_TITLE}':textfile='${tf("cta.txt", wrap(opts.cta.toUpperCase(), 16))}':fontsize=110:fontcolor=white:line_spacing=12:` +
-      `box=1:boxcolor=black@0.45:boxborderw=30:x=(w-text_w)/2:y=h*0.40:enable='gte(t,${Math.max(0, total - 4.5).toFixed(2)})'`)
+    filters.push(`drawtext=fontfile='${FONT_TITLE}':textfile='${tf("cta.txt", wrap(opts.cta.toUpperCase(), L.cta.wrap))}':fontsize=${L.cta.size}:fontcolor=white:line_spacing=12:` +
+      `box=1:boxcolor=black@0.45:boxborderw=30:x=(w-text_w)/2:y=h*${L.cta.y}:enable='gte(t,${Math.max(0, total - 4.5).toFixed(2)})'`)
     // Bottom label.
-    filters.push(`drawtext=fontfile='${FONT_SEMI}':textfile='${tf("label.txt", opts.label || "Catherine Gomez Realtor")}':fontsize=50:fontcolor=white:${shadow}:` +
-      `x=(w-text_w)/2:y=h*0.885`)
+    filters.push(`drawtext=fontfile='${FONT_SEMI}':textfile='${tf("label.txt", opts.label || "Catherine Gomez Realtor")}':fontsize=${L.label.size}:fontcolor=white:${shadow}:` +
+      `x=(w-text_w)/2:y=h*${L.label.y}`)
     const audio = join(dir, `voice.${opts.audioExt}`)
     writeFileSync(audio, opts.audio)
     const inputs = ["-i", base, "-i", audio]
