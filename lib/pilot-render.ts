@@ -256,7 +256,7 @@ async function cardShot(ctx: Ctx, card: "prices" | "schedule" | "cta", frames: n
     f.push(`drawbox=x=(iw-1180)/2:y=540:w=1180:h=112:color=${GOLD}:t=fill:enable='gte(t,0.7)'`)
     f.push(txt(ctx, { text: CARD_DATA.bookLabel, font: FONT_SEMI, size: 40, color: INK, x: "(w-text_w)/2", y: "576", at: 0.7 }))
     f.push(txt(ctx, { text: "Enlace en la descripción", font: FONT_SEMI, size: 32, color: PAPER, x: "(w-text_w)/2", y: "700", at: 1.0 }))
-    f.push(txt(ctx, { text: "Catherine Gomez · Realtor en Miami · Licencia de Florida #3320405", font: FONT_SEMI, size: 26, color: GREY, x: "(w-text_w)/2", y: "h-110", at: 1.2 }))
+    f.push(txt(ctx, { text: "Catherine Gomez · Realtor en Miami · Licencia de Florida N.º 3320405", font: FONT_SEMI, size: 26, color: GREY, x: "(w-text_w)/2", y: "h-110", at: 1.2 }))
   }
   await encode(ctx, bg.input, `${bg.chain},${f.join(",")}[v]`, frames, out)
 }

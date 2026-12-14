@@ -206,7 +206,7 @@ export function pilotDescription(chapters: { at: number; title: string }[]): str
   lines.push(
     `Precios y plan de pagos según la hoja del desarrollador del ${PRICES_AS_OF}; pueden cambiar. Las imágenes del edificio son renders del desarrollador. Este video es informativo: no promete rentabilidad, valorización ni ingresos por renta.`,
     "",
-    "Catherine Gomez, Realtor en Miami · Licencia de bienes raíces de Florida #3320405",
+    "Catherine Gomez, Realtor en Miami · Licencia de bienes raíces de Florida N.º 3320405",
     "",
     "#Miami #Brickell #InvertirEnMiami #Colombia #BienesRaices",
   )

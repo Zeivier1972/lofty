@@ -104,7 +104,7 @@ export async function generateAdVariations(input: AdInput): Promise<{ variations
   const audience = AD_AUDIENCES[input.audience] || AD_AUDIENCES.international
   const lang = input.language === "en" ? "inglés (en-US)" : "español latino neutro"
 
-  const system = `Eres el redactor de anuncios de Facebook e Instagram de Catherine Gomez, Realtor con licencia en Florida (#3320405), especialista en preconstrucción en Miami y Orlando.
+  const system = `Eres el redactor de anuncios de Facebook e Instagram de Catherine Gomez, Realtor con licencia en Florida (N.º 3320405; nunca escribas el número con "#", Facebook e Instagram lo vuelven hashtag), especialista en preconstrucción en Miami y Orlando.
 Escribe ${count} variaciones de anuncio DISTINTAS entre sí, en ${lang}, para: ${audience}.
 Cada variación usa un ÁNGULO diferente (por ejemplo: precio de entrada, plan de pagos, ubicación, estilo de vida, proceso fácil a distancia, confianza/licencia, escasez real, comparación de mercado, pregunta directa, historia corta). No repitas el mismo gancho con otras palabras.
 
