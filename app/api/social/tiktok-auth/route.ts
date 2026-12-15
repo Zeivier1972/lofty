@@ -24,7 +24,7 @@ export async function GET() {
     client_key: clientKey,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: "user.info.basic,video.upload,video.publish",
+    scope: "user.info.basic,video.publish",
     state: Buffer.from(Date.now().toString()).toString("base64"),
   })
 

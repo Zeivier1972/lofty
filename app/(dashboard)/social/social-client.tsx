@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils"
 import HelpPanel from "@/components/help-panel"
 import PilotVideo from "./pilot-video"
+import TikTokPublishDialog from "./tiktok-publish-dialog"
 
 interface SocialAccount {
   id: string
@@ -79,6 +80,8 @@ const POST_TYPE_LABELS: Record<string, string> = {
 export default function SocialClient({ accounts: initialAccounts, posts: initialPosts, stats = [] }: Props) {
   const [accounts, setAccounts] = useState<SocialAccount[]>(initialAccounts)
   const [posts, setPosts] = useState<SocialPost[]>(initialPosts)
+  // TikTok posts are published from their own screen (TikTok's Direct Post rules).
+  const [tiktokPost, setTiktokPost] = useState<SocialPost | null>(null)
   const [activeTab, setActiveTab] = useState<"composer" | "calendar" | "analytics" | "accounts" | "blog">("composer")
   const [autoPilotEnabled, setAutoPilotEnabled] = useState(false)
   const [videoEnabled, setVideoEnabled] = useState(true)
@@ -311,6 +314,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
           })
           const out = await pr.json().catch(() => null)
           if (out?.id) post = out
+          if (out?.status === "TIKTOK_REVIEW") setTiktokPost(out)
           if (!out?.id || out.status === "FAILED") problems.push(`${platform}: ${out?.errorMessage || out?.error || "no se pudo publicar"}`)
           else done++
         } else done++
@@ -375,6 +379,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
     FAILED: { color: "bg-red-100 text-red-700", icon: <XCircle className="w-3 h-3" />, label: "Failed" },
     PUBLISHING: { color: "bg-amber-100 text-amber-700", icon: <Clock className="w-3 h-3" />, label: "Publishing…" },
     IG_PROCESSING: { color: "bg-amber-100 text-amber-700", icon: <Clock className="w-3 h-3" />, label: "Instagram processing" },
+    TIKTOK_REVIEW: { color: "bg-amber-100 text-amber-700", icon: <Clock className="w-3 h-3" />, label: "Lista — revísala y publícala" },
   }
 
   const publishedPosts = posts.filter(p => p.status === "PUBLISHED")
@@ -384,6 +389,13 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
 
   return (
     <div className="flex flex-col h-full bg-gray-50">
+      {tiktokPost && (
+        <TikTokPublishDialog
+          post={tiktokPost}
+          onClose={() => setTiktokPost(null)}
+          onDone={updated => setPosts(prev => prev.map(p => p.id === updated.id ? updated : p))}
+        />
+      )}
       {/* Header */}
       <div className="bg-white border-b px-6 py-4">
         <div className="flex items-center justify-between">
@@ -888,7 +900,15 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                         </p>
                       )}
                     </div>
-                    {(post.status === "DRAFT" || post.status === "FAILED") && (
+                    {post.platform === "TIKTOK" && ["DRAFT", "FAILED", "TIKTOK_REVIEW", "SCHEDULED"].includes(post.status) && (
+                      <button
+                        onClick={() => setTiktokPost(post)}
+                        className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-black hover:bg-gray-800"
+                      >
+                        <Send className="w-3 h-3" /> Publicar en TikTok
+                      </button>
+                    )}
+                    {post.platform !== "TIKTOK" && (post.status === "DRAFT" || post.status === "FAILED") && (
                       <button
                         onClick={() => publishPost(post.id)}
                         className={cn(

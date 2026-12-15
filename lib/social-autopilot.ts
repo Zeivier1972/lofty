@@ -13,7 +13,6 @@ import { readdirSync } from "fs"
 import { join } from "path"
 import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
-import { refreshTikTokToken } from "@/lib/tiktok-token"
 import { researchViralContent, buildAIOSystemPrompt, ResearchBrief } from "./content-research"
 import { uploadVideoToYouTube } from "./youtube-upload"
 import { publishGoogleBusinessPost } from "./google-business"
@@ -1421,109 +1420,6 @@ async function generateEngagementComment(platform: string, postContent: string):
   }
 }
 
-/**
- * Publish a photo post to TikTok.
- *
- * The old code POSTed to `/v2/post/publish/text/init/` with `source:
- * "FILE_UPLOAD"` and a video size of zero. That endpoint does not exist —
- * TikTok has no text-only posting, it is a video and photo platform — so the
- * request hit a 404 HTML page and the failure surfaced as
- * `Unexpected token '<', "<html>` when the response was parsed as JSON. It
- * could never have worked, on any token.
- *
- * The real endpoint for a still image is `/v2/post/publish/content/init/` with
- * `media_type: "PHOTO"` and `source: "PULL_FROM_URL"`, which is why a post
- * with no image is refused here instead of attempted.
- *
- * TWO THINGS LIVE OUTSIDE THIS CODE and will still reject the request:
- *
- *  - The image URL's domain has to be verified in the TikTok for Developers
- *    portal (their Media Transfer Guide). Our images come from Cloudinary, so
- *    `res.cloudinary.com` — or whatever CDN host the upload returns — needs a
- *    URL-prefix verification there.
- *  - An unaudited app can only post with SELF_ONLY visibility. Until TikTok
- *    audits the app, `PUBLIC_TO_EVERYONE` is rejected; `TIKTOK_PRIVACY_LEVEL`
- *    exists so posts can at least land privately in the meantime.
- *
- * Both produce a real JSON error now rather than an HTML parse failure, so the
- * reason shows up in the post's errorMessage instead of being a mystery.
- */
-/**
- * The photo URL TikTok is told to pull. TikTok only pulls from a URL prefix
- * verified in its developer portal, so Cloudinary images go through our own
- * domain (app/media/[...path]) and are converted to JPEG, which TikTok accepts
- * (it refuses PNG). Our own hosts are normalized to the www domain.
- */
-export function tiktokPhotoUrl(url: string): string {
-  const site = (process.env.TIKTOK_MEDIA_BASE || "https://www.catherinegomezrealtor.com").replace(/\/$/, "")
-  let u: URL
-  try { u = new URL(url) } catch { return url }
-  if (u.hostname === "res.cloudinary.com") {
-    let path = u.pathname.replace(/^\//, "")
-    path = path.replace(/\/image\/upload\//, "/image/upload/f_jpg/")
-    return `${site}/media/${path}`
-  }
-  if (u.hostname === "lofty-production.up.railway.app" || /(^|\.)catherinegomezrealtor\.com$/.test(u.hostname)) {
-    return `${site}${u.pathname}${u.search}`
-  }
-  return url
-}
-
-async function publishToTikTok(account: AccountLike, post: PostLike): Promise<string> {
-  if (!post.mediaUrl) {
-    throw new Error("TikTok: no admite publicaciones de solo texto — este post necesita una imagen")
-  }
-  // Access tokens last 24h: renew from the refresh token before every post.
-  const fresh = await refreshTikTokToken().catch(() => null)
-  const accessToken = fresh?.accessToken || account.accessToken
-  if (!accessToken) throw new Error("TikTok: missing access token")
-
-  const res = await fetch("https://open.tiktokapis.com/v2/post/publish/content/init/", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json; charset=UTF-8",
-    },
-    body: JSON.stringify({
-      media_type: "PHOTO",
-      post_mode: "DIRECT_POST",
-      post_info: {
-        title: post.content.slice(0, 90),
-        description: post.content.slice(0, 4000),
-        privacy_level: process.env.TIKTOK_PRIVACY_LEVEL || "PUBLIC_TO_EVERYONE",
-        disable_comment: false,
-        auto_add_music: true,
-      },
-      source_info: {
-        source: "PULL_FROM_URL",
-        photo_cover_index: 0,
-        photo_images: [tiktokPhotoUrl(post.mediaUrl)],
-      },
-    }),
-  })
-
-  // Read as text first. A non-JSON body is exactly how the old bug presented,
-  // and `res.json()` on an HTML error page throws a parse error that says
-  // nothing about what TikTok actually refused.
-  const raw = await res.text()
-  let data: any = {}
-  try { data = JSON.parse(raw) } catch {
-    throw new Error(`TikTok respondió HTTP ${res.status} sin JSON: ${raw.slice(0, 200)}`)
-  }
-
-  if (!res.ok || (data.error?.code && data.error.code !== "ok")) {
-    const code = data.error?.code || `HTTP ${res.status}`
-    const msg = data.error?.message || "TikTok publish failed"
-    throw new Error(`TikTok (${code}): ${msg}`)
-  }
-
-  const publishId = data.data?.publish_id
-  if (!publishId) throw new Error(`TikTok no devolvió publish_id: ${raw.slice(0, 200)}`)
-  // Publishing is asynchronous; publish_id is what /v2/post/publish/status/fetch/
-  // takes if the status is ever polled.
-  return publishId as string
-}
-
 async function publishToLinkedIn(account: AccountLike, post: PostLike): Promise<string> {
   if (!account.accessToken || !account.accountId) throw new Error("LinkedIn: missing credentials")
 
@@ -1629,7 +1525,15 @@ export async function publishPost(post: PostLike, account: AccountLike, opts: { 
     } else if (post.platform === "INSTAGRAM") {
       externalId = await publishToInstagram(account, post)
     } else if (post.platform === "TIKTOK") {
-      externalId = await publishToTikTok(account, post)
+      // TikTok's Direct Post rules: Catherine must see the account, choose the
+      // privacy and agree to the music terms before every post. Nothing goes
+      // to TikTok from here; the post waits for her on "Publicar en TikTok"
+      // (lib/tiktok-publish.ts, /api/social/tiktok/publish).
+      await prisma.socialPost.update({
+        where: { id: post.id },
+        data: { status: "TIKTOK_REVIEW", errorMessage: null, ...(post.mediaUrl ? { mediaUrl: post.mediaUrl } : {}) },
+      })
+      return
     } else if (post.platform === "LINKEDIN") {
       externalId = await publishToLinkedIn(account, post)
     } else if (post.platform === "YOUTUBE") {
@@ -1925,6 +1829,8 @@ export async function runAutopilot(slot: "morning" | "evening"): Promise<Autopil
         const updated = await prisma.socialPost.findUnique({ where: { id: post.id } })
         if (updated?.status === "PUBLISHED") {
           result.posted++
+        } else if (updated?.status === "TIKTOK_REVIEW") {
+          // Waiting for Catherine on "Publicar en TikTok": not a failure.
         } else {
           result.failed++
         }
