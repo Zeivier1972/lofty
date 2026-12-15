@@ -1122,7 +1122,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                     )}
                   </div>
 
-                  {isConnecting && platform.id !== "YOUTUBE" && platform.id !== "FACEBOOK" && platform.id !== "INSTAGRAM" && (
+                  {isConnecting && platform.id !== "YOUTUBE" && platform.id !== "FACEBOOK" && platform.id !== "INSTAGRAM" && platform.id !== "TIKTOK" && (
                     <div className="mt-4 pt-4 border-t space-y-3">
                       <div className="grid grid-cols-2 gap-3">
                         <div>
@@ -1213,14 +1213,14 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
                   {isConnecting && platform.id === "TIKTOK" && (
                     <div className="mt-4 pt-4 border-t">
                       <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4">
-                        <p className="text-sm font-semibold text-gray-800 mb-1">TikTok requires OAuth authorization</p>
+                        <p className="text-sm font-semibold text-gray-800 mb-1">Conectar tu cuenta de TikTok</p>
                         <p className="text-xs text-gray-600 leading-relaxed">
-                          Click below to log in with TikTok. Make sure <strong>TIKTOK_CLIENT_KEY</strong> and <strong>TIKTOK_CLIENT_SECRET</strong> are set in Railway. Videos from HeyGen (Tue/Fri) will be posted automatically.
+                          Al hacer clic, TikTok te pide iniciar sesión y autorizar a este CRM. Después vuelves aquí con la cuenta conectada.
                         </p>
                         <ul className="mt-2 text-xs text-gray-600 list-disc list-inside space-y-0.5">
-                          <li>Permissions: <code>video.upload</code>, <code>video.publish</code></li>
-                          <li>Only HeyGen videos are posted to TikTok (video-only platform)</li>
-                          <li>Token expires in 24h — reconnect weekly or use refresh token</li>
+                          <li>Permisos: <code>user.info.basic</code> (nombre y foto de la cuenta) y <code>video.publish</code> (publicar en tu perfil)</li>
+                          <li>Nada se publica solo: cada publicación se revisa y se envía desde la pantalla &quot;Publicar en TikTok&quot;, donde eliges quién puede verla</li>
+                          <li>Puedes desconectar la cuenta en cualquier momento</li>
                         </ul>
                       </div>
                       <a
