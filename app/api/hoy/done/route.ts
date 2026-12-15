@@ -3,8 +3,8 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
-import { handleCallOutcome } from "@/lib/lead-flow"
 import { clearBellFor } from "@/lib/hoy"
+import { logMyCall, closeDueCallTasks, CALL_OUTCOMES, type CallOutcome } from "@/lib/my-call"
 
 // "Listo" on a Hoy row. Records that Catherine handled this person (the
 // HOY_DONE activity is what takes the row off the list), and, when she says
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (!contactId && !taskId && !appointmentId && !milestoneId) {
     return NextResponse.json({ error: "contactId, taskId or appointmentId required" }, { status: 400 })
   }
-  if (outcome && !OUTCOME_LABEL[outcome]) {
+  if (outcome && !CALL_OUTCOMES.includes(outcome)) {
     return NextResponse.json({ error: "invalid outcome" }, { status: 400 })
   }
 
@@ -41,7 +41,6 @@ export async function POST(req: Request) {
   // an hour after they start, so "Listo" on one only hides it client-side.
 
   if (contactId) {
-    await clearBellFor(contactId)
     await prisma.activity.create({
       data: {
         type: "HOY_DONE",
@@ -51,12 +50,11 @@ export async function POST(req: Request) {
       },
     })
     if (outcome) {
-      await prisma.activity.create({
-        data: { type: "CALL", title: "Llamada (Catherine)", description: `Llamada manual — ${outcome}`, metadata: JSON.stringify({ outcome }), contactId, userId },
-      })
-      await prisma.contact.update({ where: { id: contactId }, data: { lastContacted: new Date() } })
-      handleCallOutcome(contactId, outcome === "connected" ? "customer-ended-call" : outcome === "voicemail" ? "voicemail" : "customer-did-not-answer", outcome === "connected" ? 60 : 0)
-        .catch(e => console.error("[hoy/done] handleCallOutcome error:", e))
+      // Logs the call, closes today's call tasks for them, runs the lead flow.
+      await logMyCall({ contactId, outcome: outcome as CallOutcome, userId })
+    } else {
+      await clearBellFor(contactId)
+      await closeDueCallTasks(contactId)
     }
   }
 

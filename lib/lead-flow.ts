@@ -14,6 +14,10 @@ import { sendSMS, toE164 } from "@/lib/sms"
 import { sendEmail } from "@/lib/email"
 
 const CONTACTED_STAGES = ["Contacted 1", "Contacted 2", "Contacted 3", "Contacted 4"]
+// Leads already past the calling flow: a call outcome never moves them.
+const PAST_CALLING_STAGES = ["Drip Campaign", "Warm", "Hot", "Appointment Set", "Showing", "Under Contract", "Closed"]
+// Warm or further along: answering the phone never moves them back to Warm.
+const WARM_OR_LATER = PAST_CALLING_STAGES.filter(s => s !== "Drip Campaign")
 
 // A call is "engaged" only if the customer actually talked to Sofia for > 30s.
 // Everything else (voicemail, no-answer, error codes, short pick-ups, unknown) is
@@ -220,29 +224,38 @@ export async function handleCallOutcome(
   const engaged = callConnected && (calledByAgent ? true : durationSeconds > 30)
 
   if (engaged) {
+    // Cancel any pending Sofía retries — the lead is engaged.
+    await prisma.scheduledCall.updateMany({
+      where: { contactId, status: "PENDING" },
+      data: { status: "CANCELLED" },
+    })
+    // Move up to Warm only from the early stages. A client already at Hot,
+    // Appointment Set, Showing, Under Contract… must never be moved back
+    // because someone picked up the phone.
+    const current = (await getCurrentStage(contactId))?.name ?? ""
     const warmStage = stageByName("Warm")
-    if (warmStage) {
-      await moveToStage(contactId, warmStage.id, "Warm")
-      // Cancel any pending Sofia retries — lead is engaged
-      await prisma.scheduledCall.updateMany({
-        where: { contactId, status: "PENDING" },
-        data: { status: "CANCELLED" },
-      })
-      await prisma.aINotification.create({
-        data: {
-          type: "NEW_LEAD",
-          title: `🔥 Lead caliente: ${contact.firstName} ${contact.lastName || ""}`,
-          body: `Respondió la llamada de Sofía (${durationSeconds}s). Movido a Warm.`,
-          priority: "HIGH",
-          contactId,
-        },
-      })
-      await createCatherineTask(
-        contactId,
-        `🔥 Seguimiento urgente — ${contact.firstName} ${contact.lastName || ""}`,
-        `Respondió la llamada de Sofía (${durationSeconds}s). Hacer seguimiento inmediato.`
-      )
+    const toWarm = !!warmStage && !WARM_OR_LATER.includes(current)
+    if (toWarm) {
+      await moveToStage(contactId, warmStage!.id, "Warm")
     }
+    // Catherine just talked to them herself: no "urgent follow-up" task and no
+    // alert — she already knows, and a task due in 2 hours would put the same
+    // person straight back on her Hoy list.
+    if (calledByAgent) return
+    await prisma.aINotification.create({
+      data: {
+        type: "NEW_LEAD",
+        title: `🔥 Lead caliente: ${contact.firstName} ${contact.lastName || ""}`,
+        body: `Respondió la llamada de Sofía (${durationSeconds}s).${toWarm ? " Movido a Warm." : ""}`,
+        priority: "HIGH",
+        contactId,
+      },
+    })
+    await createCatherineTask(
+      contactId,
+      `🔥 Seguimiento urgente — ${contact.firstName} ${contact.lastName || ""}`,
+      `Respondió la llamada de Sofía (${durationSeconds}s). Hacer seguimiento inmediato.`
+    )
     return
   }
 
@@ -255,7 +268,6 @@ export async function handleCallOutcome(
   const currentName = currentStage?.name ?? ""
 
   // Don't touch leads already past the calling flow (Drip, Warm, Hot, etc.)
-  const PAST_CALLING_STAGES = ["Drip Campaign", "Warm", "Hot", "Appointment Set", "Showing", "Under Contract", "Closed"]
   if (currentName && PAST_CALLING_STAGES.includes(currentName)) {
     console.log(`[lead-flow] Skipping stage advance — ${contact.firstName} is already at "${currentName}"`)
     return

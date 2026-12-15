@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, type ChangeEvent } from "react"
+import { useState, useEffect, useCallback, useMemo, type ChangeEvent } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import {
@@ -31,6 +31,7 @@ import PreconstructionSendPanel from "./preconstruction-send-panel"
 import InvestorAdvisorPanel from "@/components/contact/investor-advisor-panel"
 import { PROPERTY_TYPE_GROUPS, normalizeBuyerTypeKeys, labelForKeys } from "@/lib/property-types"
 import ReferButton from "./refer-button"
+import MyCallButton from "@/components/my-call-button"
 import PersonalVideoButton from "./personal-video-button"
 
 function generateInsight(contact: any): string | null {
@@ -66,6 +67,73 @@ function generateInsight(contact: any): string | null {
   }
 
   return null
+}
+
+// ── Activity timeline ─────────────────────────────────────────────────────────
+// Everything that happened with this person, newest first, in one list.
+// Catherine's own calls and texts are marked as hers ("Tú" / "enviado por ti")
+// so they stand apart from what Sofía and the automations did.
+type TimelineRow = {
+  key: string
+  kind: "note" | "text" | "email" | "dialer" | "activity"
+  at: number
+  data: any
+  channel?: "sms" | "whatsapp"
+  mine?: boolean
+  isCall?: boolean
+}
+
+// Activities that only repeat a row already in the feed (the message itself,
+// the Dialer call, the call logged from Hoy).
+function duplicateActivity(a: any): boolean {
+  if (["SMS", "SMS_SENT", "WHATSAPP"].includes(a.type)) return true
+  if (a.type === "CALL_MADE" && /^Outbound call initiated/.test(a.title || "")) return true
+  if (a.type === "HOY_DONE" && /^Llamada desde Hoy/.test(a.title || "")) return true
+  return false
+}
+
+const MY_ACTIVITY_TYPES = ["CALL", "CALL_MADE", "HOY_DONE", "EMAIL_SENT", "INSTAGRAM", "FACEBOOK", "TASK_COMPLETED"]
+function isMine(a: any): boolean {
+  if (a.type === "CALL") return /^Llamada \(/.test(a.title || "")
+  return !!a.userId && MY_ACTIVITY_TYPES.includes(a.type)
+}
+
+function buildTimeline(notes: any[], sms: any[], wa: any[], emails: any[], dialerCalls: any[], activities: any[]): TimelineRow[] {
+  const t = (d: any) => new Date(d).getTime()
+  // Texts Catherine sent herself leave an SMS/WHATSAPP activity with her
+  // userId; match each outbound message to one of those by channel and time.
+  const myTexts = activities
+    .filter(a => (a.type === "SMS" || a.type === "WHATSAPP") && a.userId)
+    .map(a => ({ ch: a.type === "WHATSAPP" ? "whatsapp" : "sms", at: t(a.createdAt), used: false }))
+  const sentByMe = (ch: string, m: any) => {
+    if (m.direction === "INBOUND") return false
+    const hit = myTexts.find(x => !x.used && x.ch === ch && Math.abs(x.at - t(m.createdAt)) < 2 * 60000)
+    if (hit) hit.used = true
+    return !!hit
+  }
+  const rows: TimelineRow[] = [
+    ...notes.map(n => ({ key: `note-${n.id}`, kind: "note" as const, at: t(n.createdAt), data: n })),
+    ...sms.map(m => ({ key: `sms-${m.id}`, kind: "text" as const, at: t(m.createdAt), data: m, channel: "sms" as const, mine: sentByMe("sms", m) })),
+    ...wa.map(m => ({ key: `wa-${m.id}`, kind: "text" as const, at: t(m.createdAt), data: m, channel: "whatsapp" as const, mine: sentByMe("whatsapp", m) })),
+    ...emails.map(e => ({ key: `email-${e.id}`, kind: "email" as const, at: t(e.createdAt), data: e })),
+    ...(dialerCalls || []).map(c => ({ key: `dial-${c.id}`, kind: "dialer" as const, at: t(c.createdAt), data: c, mine: !!c.agentId, isCall: true })),
+    ...activities.filter(a => !duplicateActivity(a)).map(a => ({
+      key: `act-${a.id}`, kind: "activity" as const, at: t(a.createdAt), data: a,
+      mine: isMine(a), isCall: a.type === "CALL" || a.type === "CALL_MADE",
+    })),
+  ]
+  return rows.sort((a, b) => b.at - a.at)
+}
+
+function showRow(r: TimelineRow, filter: string): boolean {
+  switch (filter) {
+    case "All": return true
+    case "Notes": return r.kind === "note"
+    case "Calls": return !!r.isCall
+    case "Emails": return r.kind === "email" || (r.kind === "activity" && r.data.type === "EMAIL_SENT")
+    case "Texts": return r.kind === "text"
+    default: return false
+  }
 }
 
 const ACTIVITY_ICONS: Record<string, { icon: string; color: string }> = {
@@ -410,7 +478,7 @@ function BuyerPrefsPanel({ contact }: { contact: any }) {
   )
 }
 
-export default function ContactDetailClient({ contact, smsMessages = [], stages = [], pipelineId = "", alertsSent = [], summary = null }: { contact: any; smsMessages?: any[]; stages?: any[]; pipelineId?: string; alertsSent?: any[]; summary?: { text: string; nextStep: string } | null }) {
+export default function ContactDetailClient({ contact, smsMessages = [], whatsAppMessages = [], stages = [], pipelineId = "", alertsSent = [], summary = null }: { contact: any; smsMessages?: any[]; whatsAppMessages?: any[]; stages?: any[]; pipelineId?: string; alertsSent?: any[]; summary?: { text: string; nextStep: string } | null }) {
   const { toast } = useToast()
   const router = useRouter()
   const [newNote, setNewNote] = useState("")
@@ -468,6 +536,10 @@ export default function ContactDetailClient({ contact, smsMessages = [], stages 
   }, [])
   const [expandedEmail, setExpandedEmail] = useState<string | null>(null)
   const [expandedCall, setExpandedCall] = useState<string | null>(null)
+  const timeline = useMemo(
+    () => buildTimeline(notes, smsMessages, whatsAppMessages, contact.emails || [], contact.dialerCalls || [], contact.activities || []),
+    [notes, smsMessages, whatsAppMessages, contact.emails, contact.dialerCalls, contact.activities],
+  )
   const [tasks, setTasks] = useState<any[]>(contact.tasks || [])
   const [appointments, setAppointments] = useState<any[]>(contact.appointments || [])
   const [newTaskTitle, setNewTaskTitle] = useState("")
@@ -903,11 +975,7 @@ export default function ContactDetailClient({ contact, smsMessages = [], stages 
 
           {/* Quick actions */}
           <div className="flex items-center gap-2">
-            <a href={`/dialer?contactId=${contact.id}`}
-              className={cn("flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-white text-sm font-medium transition-colors",
-                contact.phone ? "bg-green-500 hover:bg-green-600" : "bg-gray-200 cursor-not-allowed text-gray-400")}>
-              <Phone className="w-4 h-4" />
-            </a>
+            <MyCallButton contactId={contact.id} phone={contact.phone} name={`${contact.firstName} ${contact.lastName || ""}`.trim()} />
             <SmsButton contactId={contact.id} phone={contact.phone} name={`${contact.firstName} ${contact.lastName || ""}`.trim()} />
             <button
               onClick={() => contact.email && setEmailOpen(true)}
@@ -1155,120 +1223,131 @@ export default function ContactDetailClient({ contact, smsMessages = [], stages 
 
                   {/* Timeline events */}
                   <div className="space-y-2">
-                    {/* Notes */}
-                    {(activityFilter === "All" || activityFilter === "Notes") && notes.map((note: any) => (
-                      <div key={note.id} className={cn("bg-white rounded-xl border shadow-sm p-4", note.isPinned && "border-l-4 border-l-yellow-400")}>
-                        <div className="flex items-start gap-3">
-                          <div className="w-8 h-8 bg-yellow-100 rounded-full flex items-center justify-center flex-shrink-0 text-sm">📝</div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="text-xs font-semibold text-gray-500 uppercase">Note</span>
-                              {note.author && <span className="text-xs text-gray-400">{note.author.name}</span>}
-                            </div>
-                            <p className="text-sm text-gray-700 whitespace-pre-wrap">{note.content}</p>
-                            <p className="text-xs text-gray-400 mt-1">{formatRelativeTime(note.createdAt)}</p>
-                          </div>
-                          {note.isPinned && <Pin className="w-4 h-4 text-yellow-500 flex-shrink-0" />}
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* SMS Messages */}
-                    {(activityFilter === "All" || activityFilter === "Texts") && smsMessages.map((sms: any) => (
-                      <div key={sms.id} className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
-                        <div className="flex items-start gap-3">
-                          <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", sms.direction === "INBOUND" ? "bg-green-100" : "bg-blue-100")}>
-                            💬
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="text-xs font-semibold text-gray-500 uppercase">{sms.direction === "INBOUND" ? "SMS recibido" : "SMS enviado"}</span>
-                              <Badge className={cn("text-xs", sms.status === "SENT" || sms.status === "DELIVERED" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500")}>{sms.status}</Badge>
-                            </div>
-                            <p className="text-sm text-gray-700 whitespace-pre-wrap">{sms.body}</p>
-                            <p className="text-xs text-gray-400 mt-1">{formatRelativeTime(sms.createdAt)}</p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* Emails */}
-                    {(activityFilter === "All" || activityFilter === "Emails") && contact.emails.map((email: any) => {
-                      const isInbound = email.direction === "INBOUND"
-                      return (
-                        <div key={email.id} className={cn("rounded-xl border shadow-sm p-4", isInbound ? "bg-green-50 border-green-200" : "bg-white border-gray-100")}>
-                          <div className="flex items-start gap-3">
-                            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", isInbound ? "bg-green-200" : "bg-blue-100")}>
-                              {isInbound ? "📩" : "✉️"}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <button onClick={() => setExpandedEmail(expandedEmail === email.id ? null : email.id)} className={cn("text-sm font-medium hover:underline text-left", isInbound ? "text-green-700" : "text-blue-700")}>
-                                  {email.subject}
-                                </button>
-                                <Badge className={cn("text-xs flex-shrink-0", isInbound ? "bg-green-100 text-green-700" : email.status === "SENT" ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-500")}>
-                                  {isInbound ? "Respuesta" : email.status}
-                                </Badge>
+                    {/* One feed, newest first, across every channel */}
+                    {timeline.filter(r => showRow(r, activityFilter)).map(r => {
+                      if (r.kind === "note") {
+                        const note = r.data
+                        return (
+                          <div key={r.key} className={cn("bg-white rounded-xl border shadow-sm p-4", note.isPinned && "border-l-4 border-l-yellow-400")}>
+                            <div className="flex items-start gap-3">
+                              <div className="w-8 h-8 bg-yellow-100 rounded-full flex items-center justify-center flex-shrink-0 text-sm" aria-hidden>📝</div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="text-xs font-semibold text-gray-500 uppercase">Note</span>
+                                  {note.author && <span className="text-xs text-gray-400">{note.author.name}</span>}
+                                </div>
+                                <p className="text-sm text-gray-700 whitespace-pre-wrap">{note.content}</p>
+                                <p className="text-xs text-gray-400 mt-1">{formatRelativeTime(note.createdAt)}</p>
                               </div>
-                              <p className="text-xs text-gray-400">{isInbound ? `De: ${email.fromAddress} · ` : ""}{formatRelativeTime(email.createdAt)}</p>
-                              {expandedEmail === email.id && email.body && (
-                                <div className="mt-3 p-3 bg-white rounded-lg text-sm text-gray-700 border border-gray-200 whitespace-pre-wrap">{email.body.replace(/<[^>]*>/g, "")}</div>
-                              )}
+                              {note.isPinned && <Pin className="w-4 h-4 text-yellow-500 flex-shrink-0" />}
                             </div>
                           </div>
-                        </div>
-                      )
-                    })}
-
-                    {/* Calls */}
-                    {(activityFilter === "All" || activityFilter === "Calls") && contact.dialerCalls?.map((call: any) => (
-                      <div key={call.id} className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
-                        <div className="flex items-start gap-3">
-                          <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", call.status === "COMPLETED" ? "bg-purple-100" : "bg-gray-100")}>
-                            📞
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="text-xs font-semibold text-gray-500 uppercase">Llamada Sofía</span>
-                              <Badge className={cn("text-xs", call.status === "COMPLETED" ? "bg-purple-100 text-purple-700" : "bg-gray-100 text-gray-500")}>{call.status === "COMPLETED" ? `${call.duration}s` : call.status}</Badge>
+                        )
+                      }
+                      if (r.kind === "text") {
+                        const m = r.data
+                        const inbound = m.direction === "INBOUND"
+                        const ch = r.channel === "whatsapp" ? "WhatsApp" : "SMS"
+                        const who = inbound ? `${ch} recibido` : r.mine ? `${ch} — enviado por ti` : `${ch} — Sofía / automático`
+                        return (
+                          <div key={r.key} className={cn("rounded-xl border shadow-sm p-4", r.mine ? "bg-blue-50 border-blue-200" : "bg-white border-gray-100")}>
+                            <div className="flex items-start gap-3">
+                              <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", inbound ? "bg-green-100" : r.mine ? "bg-blue-200" : "bg-blue-100")} aria-hidden>
+                                {r.channel === "whatsapp" ? "🟢" : "💬"}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                  <span className="text-xs font-semibold text-gray-500 uppercase">{who}</span>
+                                  <Badge className={cn("text-xs", m.status === "SENT" || m.status === "DELIVERED" || m.status === "READ" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500")}>{m.status}</Badge>
+                                </div>
+                                <p className="text-sm text-gray-700 whitespace-pre-wrap">{m.body}</p>
+                                <p className="text-xs text-gray-400 mt-1">{formatRelativeTime(m.createdAt)}</p>
+                              </div>
                             </div>
-                            {call.aiSummary && <p className="text-sm text-gray-700 mb-1">{call.aiSummary}</p>}
-                            <p className="text-xs text-gray-400">{formatRelativeTime(call.createdAt)}</p>
-                            {(call.recordingUrl || call.transcription) && (
-                              <div className="mt-2 flex gap-2">
-                                {call.recordingUrl && (
-                                  <a href={call.recordingUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-purple-600 hover:underline flex items-center gap-1">
-                                    🎙 Escuchar grabación
-                                  </a>
-                                )}
-                                {call.transcription && (
-                                  <button onClick={() => setExpandedCall(expandedCall === call.id ? null : call.id)} className="text-xs text-blue-600 hover:underline">
-                                    {expandedCall === call.id ? "Ocultar transcripción" : "Ver transcripción"}
+                          </div>
+                        )
+                      }
+                      if (r.kind === "email") {
+                        const email = r.data
+                        const isInbound = email.direction === "INBOUND"
+                        return (
+                          <div key={r.key} className={cn("rounded-xl border shadow-sm p-4", isInbound ? "bg-green-50 border-green-200" : "bg-white border-gray-100")}>
+                            <div className="flex items-start gap-3">
+                              <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", isInbound ? "bg-green-200" : "bg-blue-100")} aria-hidden>
+                                {isInbound ? "📩" : "✉️"}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <button onClick={() => setExpandedEmail(expandedEmail === email.id ? null : email.id)} className={cn("text-sm font-medium hover:underline text-left", isInbound ? "text-green-700" : "text-blue-700")}>
+                                    {email.subject}
                                   </button>
+                                  <Badge className={cn("text-xs flex-shrink-0", isInbound ? "bg-green-100 text-green-700" : email.status === "SENT" ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-500")}>
+                                    {isInbound ? "Respuesta" : email.status}
+                                  </Badge>
+                                </div>
+                                <p className="text-xs text-gray-400">{isInbound ? `De: ${email.fromAddress} · ` : ""}{formatRelativeTime(email.createdAt)}</p>
+                                {expandedEmail === email.id && email.body && (
+                                  <div className="mt-3 p-3 bg-white rounded-lg text-sm text-gray-700 border border-gray-200 whitespace-pre-wrap">{email.body.replace(/<[^>]*>/g, "")}</div>
                                 )}
                               </div>
-                            )}
-                            {expandedCall === call.id && call.transcription && (
-                              <div className="mt-2 p-3 bg-gray-50 rounded-lg text-xs text-gray-600 whitespace-pre-wrap max-h-48 overflow-y-auto border border-gray-100">
-                                {call.transcription}
-                              </div>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* Activities */}
-                    {(activityFilter === "All") && contact.activities.map((activity: any) => {
+                        )
+                      }
+                      if (r.kind === "dialer") {
+                        const call = r.data
+                        const mine = !!call.agentId
+                        return (
+                          <div key={r.key} className={cn("rounded-xl border shadow-sm p-4", mine ? "bg-purple-50 border-purple-200" : "bg-white border-gray-100")}>
+                            <div className="flex items-start gap-3">
+                              <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", call.status === "COMPLETED" ? "bg-purple-100" : "bg-gray-100")} aria-hidden>
+                                📞
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="text-xs font-semibold text-gray-500 uppercase">{mine ? "Tu llamada (Dialer)" : "Llamada Sofía"}</span>
+                                  <Badge className={cn("text-xs", call.status === "COMPLETED" ? "bg-purple-100 text-purple-700" : "bg-gray-100 text-gray-500")}>{call.status === "COMPLETED" ? `${call.duration ?? 0}s` : call.status}</Badge>
+                                </div>
+                                {call.aiSummary && <p className="text-sm text-gray-700 mb-1">{call.aiSummary}</p>}
+                                {call.notes && <p className="text-sm text-gray-700 mb-1 whitespace-pre-wrap">{call.notes}</p>}
+                                <p className="text-xs text-gray-400">{formatRelativeTime(call.createdAt)}</p>
+                                {(call.recordingUrl || call.transcription) && (
+                                  <div className="mt-2 flex gap-2">
+                                    {call.recordingUrl && (
+                                      <a href={call.recordingUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-purple-600 hover:underline flex items-center gap-1">
+                                        🎙 Escuchar grabación
+                                      </a>
+                                    )}
+                                    {call.transcription && (
+                                      <button onClick={() => setExpandedCall(expandedCall === call.id ? null : call.id)} className="text-xs text-blue-600 hover:underline">
+                                        {expandedCall === call.id ? "Ocultar transcripción" : "Ver transcripción"}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                                {expandedCall === call.id && call.transcription && (
+                                  <div className="mt-2 p-3 bg-gray-50 rounded-lg text-xs text-gray-600 whitespace-pre-wrap max-h-48 overflow-y-auto border border-gray-100">
+                                    {call.transcription}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      }
+                      const activity = r.data
                       const def = ACTIVITY_ICONS[activity.type] || { icon: "📌", color: "bg-gray-100" }
                       return (
-                        <div key={activity.id} className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                        <div key={r.key} className={cn("rounded-xl border shadow-sm p-4", r.mine ? "bg-purple-50 border-purple-200" : "bg-white border-gray-100")}>
                           <div className="flex items-start gap-3">
-                            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", def.color)}>
+                            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-sm", def.color)} aria-hidden>
                               {def.icon}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-gray-800">{activity.title}</p>
+                              <p className="text-sm font-medium text-gray-800">
+                                {activity.title}
+                                {r.mine && <span className="ml-2 text-[11px] font-semibold text-purple-700 bg-purple-100 rounded-full px-2 py-0.5 align-middle">Tú</span>}
+                              </p>
                               {activity.description && (
                                 <p className="text-sm text-gray-500 mt-0.5 whitespace-pre-line line-clamp-3">{activity.description}</p>
                               )}
@@ -1279,7 +1358,7 @@ export default function ContactDetailClient({ contact, smsMessages = [], stages 
                       )
                     })}
 
-                    {notes.length === 0 && contact.activities.length === 0 && contact.emails.length === 0 && smsMessages.length === 0 && !contact.dialerCalls?.length && activityFilter !== "Portal" && activityFilter !== "Tasks" && activityFilter !== "Appointments" && activityFilter !== "Referral" && (
+                    {timeline.filter(r => showRow(r, activityFilter)).length === 0 && ["All", "Notes", "Calls", "Emails", "Texts"].includes(activityFilter) && (
                       <div className="text-center py-12">
                         <Activity className="w-10 h-10 text-gray-200 mx-auto mb-3" />
                         <p className="text-gray-400 text-sm">No activity yet — add a note or log a call</p>

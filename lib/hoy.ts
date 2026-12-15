@@ -32,8 +32,39 @@ export const HUMAN_TOUCH = {
   OR: [
     { type: "HOY_DONE" },
     { type: "CALL", title: { startsWith: "Llamada (" } },
+    // A call she placed from the CRM's Dialer.
+    { type: "CALL_MADE", userId: { not: null } },
     { type: { in: ["SMS", "WHATSAPP", "FACEBOOK", "INSTAGRAM", "EMAIL_SENT", "TASK_COMPLETED"] }, userId: { not: null } },
   ],
+}
+
+// Call spacing. After Catherine reaches out herself, the automatic lists
+// (hot leads, "llamar hoy" tasks) leave that person alone for a few days
+// instead of putting them back on Hoy every morning:
+//  - she talked to them → 7 days
+//  - no answer, voicemail, a text, "Listo" → 3 days
+// New replies from the person still show up right away, and tasks she sets
+// for a date still show on that date.
+export const SPACING_TALKED_DAYS = 7
+export const SPACING_TRIED_DAYS = 3
+
+/** Ids (of the given contacts) that Catherine reached out to recently enough to leave alone today. */
+export async function recentlyHandled(contactIds: string[], now = new Date()): Promise<Set<string>> {
+  const ids = Array.from(new Set(contactIds.filter(Boolean)))
+  if (!ids.length) return new Set()
+  const talkedSince = new Date(now.getTime() - SPACING_TALKED_DAYS * 86400000)
+  const triedSince = new Date(now.getTime() - SPACING_TRIED_DAYS * 86400000)
+  const rows = await prisma.activity.findMany({
+    where: { contactId: { in: ids }, createdAt: { gte: talkedSince }, ...HUMAN_TOUCH },
+    select: { contactId: true, createdAt: true, metadata: true },
+  })
+  const out = new Set<string>()
+  for (const r of rows) {
+    if (!r.contactId) continue
+    const talked = !!r.metadata && /"outcome"\s*:\s*"connected"/.test(r.metadata)
+    if (talked || r.createdAt >= triedSince) out.add(r.contactId)
+  }
+  return out
 }
 
 /**
@@ -51,7 +82,6 @@ export async function clearBellFor(contactId: string | null | undefined): Promis
 
 const NEW_LEAD_WINDOW_DAYS = 14
 const REPLY_WINDOW_HOURS = 72
-const HOT_QUIET_DAYS = 3
 
 function ago(d: Date): string {
   const mins = Math.max(1, Math.round((Date.now() - d.getTime()) / 60000))
@@ -72,7 +102,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   const now = new Date()
   const newSince = new Date(now.getTime() - NEW_LEAD_WINDOW_DAYS * 86400000)
   const replySince = new Date(now.getTime() - REPLY_WINDOW_HOURS * 3600000)
-  const hotQuietSince = new Date(now.getTime() - HOT_QUIET_DAYS * 86400000)
+  const hotQuietSince = new Date(now.getTime() - SPACING_TRIED_DAYS * 86400000)
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000)
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000)
   const endOfDay = new Date(now); endOfDay.setHours(23, 59, 59, 999)
@@ -228,12 +258,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   }
   const hotIds = Array.from(hot.keys())
   if (hotIds.length) {
-    const recentlyTouched = new Set(
-      (await prisma.activity.findMany({
-        where: { contactId: { in: hotIds }, createdAt: { gte: hotQuietSince }, ...HUMAN_TOUCH },
-        select: { contactId: true },
-      })).map(a => a.contactId),
-    )
+    const recentlyTouched = await recentlyHandled(hotIds, now)
     const contacts = await prisma.contact.findMany({ where: { id: { in: hotIds }, isArchived: false }, select: contactSelect })
     contacts
       .filter(c => !recentlyTouched.has(c.id))
@@ -253,6 +278,9 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   const sortedTasks = [...tasks].sort((a, b) => Number(b.type === "CALL") - Number(a.type === "CALL"))
   for (const t of sortedTasks) {
     const c = t.contact
+    // One row per person: if they're already on the list above, a call task
+    // for them would just be the same call twice.
+    if (c && t.type === "CALL" && seen.has(c.id)) continue
     const overdue = t.dueDate && t.dueDate < startOfDay
     items.push({
       key: `task-${t.id}`, kind: "task", taskId: t.id, contactId: c?.id || null,
