@@ -717,7 +717,7 @@ async function generateBlogPostContent(
     : `Eres Catherine Gomez, Realtor en Miami con más de 15 años de experiencia. Escribes artículos de blog en español, en primera persona, con autoridad y datos específicos del mercado de South Florida. Tu objetivo es SEO y AIO (optimización para inteligencia artificial).`
 
   const idxSection = idxActive
-    ? `- Menciona que los lectores pueden ver propiedades disponibles ahora mismo en: <a href="${appUrl}/homes" class="text-[#c9a84c] font-semibold hover:underline">buscar propiedades en Miami</a>`
+    ? `- Menciona que los lectores pueden ver propiedades disponibles ahora mismo en: <a href="${appUrl}/site" class="text-[#c9a84c] font-semibold hover:underline">buscar propiedades en Miami</a>`
     : ""
 
   const userPrompt = `Escribe un artículo de blog completo para el sitio web de Catherine Gomez Realtor sobre: "${theme}".
@@ -749,7 +749,7 @@ INSTRUCCIONES DE FORMATO — devuelve HTML puro (NO Markdown):
 
 HIPERVÍNCULOS INTERNOS requeridos — usa estos exactos:
 - En la introducción o sección inicial: <a href="${appUrl}/site#contact" class="text-[#c9a84c] font-semibold hover:underline">agenda una consulta gratuita</a>
-- En al menos una sección de propiedades: <a href="${appUrl}/homes" class="text-[#c9a84c] font-semibold hover:underline">ver propiedades disponibles en Miami</a>
+- En al menos una sección de propiedades: <a href="${appUrl}/site" class="text-[#c9a84c] font-semibold hover:underline">ver propiedades disponibles en Miami</a>
 - Al final del artículo: <a href="${appUrl}/site/blog" class="text-[#c9a84c] hover:underline">más artículos sobre bienes raíces en Miami</a>
 ${idxSection}
 

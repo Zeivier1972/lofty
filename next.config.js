@@ -14,9 +14,9 @@ const nextConfig = {
   // (app/api/tiktok-verify), so verifying the domain needs no code change.
   // Blog posts written before Dec 2026 link "ver propiedades disponibles" to
   // /search, the raw MLS map search that opens on a filter form. Send readers
-  // to the Spanish listings page instead (temporary, so it can be undone).
+  // to the homepage instead (temporary, so it can be undone).
   async redirects() {
-    return [{ source: "/search", destination: "/homes", permanent: false }]
+    return [{ source: "/search", destination: "/site", permanent: false }]
   },
   async rewrites() {
     return { beforeFiles: [{ source: "/:file(tiktok[A-Za-z0-9_-]+\\.txt)", destination: "/api/tiktok-verify/:file" }] }
