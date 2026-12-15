@@ -1,13 +1,15 @@
 import { prisma } from "@/lib/prisma"
 import { getDueItems, dueLabel } from "@/lib/transaction-flow"
+import { computeBuyerIntent } from "@/lib/buyer-intent"
 
 // "Hoy" — one ranked list of who Catherine should contact right now.
-// Order (by design, not by score): brand-new leads nobody has called yet,
-// people who wrote back and are waiting, hot leads, then today's call tasks
-// and appointments. Each row carries a one-line reason so she knows why it
-// is there without opening the contact.
+// Every row gets a priority (see rank()) from what is most likely to cost or
+// close a deal today: contract dates, an appointment about to start, a person
+// waiting on a reply, a lead minutes old, buyers showing real intent — then
+// boosted by how far along the deal is and whether they can buy (pre-approved
+// or cash). Each row says why it is where it is.
 
-export type HoyKind = "deadline" | "new" | "replied" | "hot" | "task" | "appt"
+export type HoyKind = "deadline" | "new" | "replied" | "hot" | "task" | "appt" | "uncalled"
 
 export interface HoyItem {
   key: string
@@ -18,6 +20,12 @@ export interface HoyItem {
   email: string | null
   reason: string
   at: string
+  /** Higher = sooner. The list is sorted by this. */
+  priority: number
+  /** Short "why it's here at this position" label. */
+  why: string
+  /** Pipeline stage, when the person has a deal in the pipeline. */
+  stage?: string | null
   taskId?: string
   appointmentId?: string
   milestoneId?: string
@@ -97,6 +105,27 @@ const clip = (s: string, n = 70) => {
 }
 
 const CHANNEL_LABEL: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", facebook: "Messenger", instagram: "Instagram", email: "email" }
+
+// Speed to lead: a lead called in the first minutes is far likelier to
+// become a client than one called the next day.
+function newLeadRank(createdAt: Date, now: Date): { priority: number; why: string } {
+  const hours = (now.getTime() - createdAt.getTime()) / 3600000
+  if (hours < 1) return { priority: 890, why: "Lead de hace minutos — llámale ya, antes de que se enfríe" }
+  if (hours < 24) return { priority: 800, why: "Lead nuevo de hoy sin llamar" }
+  return { priority: Math.max(600, 720 - Math.floor(hours / 24) * 10), why: "Lead nuevo que todavía nadie ha llamado" }
+}
+
+function apptRank(start: Date, now: Date): { priority: number; why: string } {
+  const hours = (start.getTime() - now.getTime()) / 3600000
+  if (hours <= 2) return { priority: 940, why: "Cita en menos de 2 horas — prepárala" }
+  return { priority: Math.max(600, 700 - Math.round(hours * 5)), why: "Cita de hoy" }
+}
+
+// How far along the deal is. A client in Showing or Under Contract is worth
+// more of today's time than someone just browsing.
+const STAGE_BONUS: Record<string, number> = {
+  "Under Contract": 140, "Showing": 120, "Appointment Set": 110, "Hot": 80, "Warm": 40,
+}
 
 export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   const now = new Date()
@@ -179,6 +208,8 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
       contactId: d.contactId, name: d.clientName || d.address, phone: d.phone, email: d.email, doNotText: d.doNotText,
       at: d.dueDate.toISOString(),
       reason: `${d.days < 0 ? "⚠️ " : "📅 "}${d.name} ${dueLabel(d.days)} · ${clip(d.address, 40)}`,
+      priority: d.days < 0 ? 1000 + Math.min(-d.days, 20) : d.days === 0 ? 960 : d.days === 1 ? 900 : 860,
+      why: d.days <= 0 ? "Fecha de contrato vencida o de hoy — puede costar el negocio" : "Fecha de contrato próxima",
     })
   }
   const name = (c: { firstName: string; lastName: string | null }) => `${c.firstName} ${c.lastName || ""}`.trim()
@@ -192,6 +223,7 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
       key: `new-${c.id}`, kind: "new", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
       doNotText: c.doNotText, at: c.createdAt.toISOString(),
       reason: `Lead nuevo ${ago(c.createdAt)}${from ? ` (${clip(from, 50)})` : ""} — todavía nadie le ha llamado.`,
+      ...newLeadRank(c.createdAt, now),
     })
   }
 
@@ -235,6 +267,8 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
         key: `replied-${c.id}`, kind: "replied", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
         doNotText: c.doNotText, at: r.at.toISOString(),
         reason: `Respondió por ${CHANNEL_LABEL[r.channel]} ${ago(r.at)}: “${clip(r.text, 60)}”`,
+        priority: 820 + Math.min((now.getTime() - r.at.getTime()) / 3600000, 24) * 2,
+        why: "Te escribió y está esperando tu respuesta",
       })
     }
   }
@@ -249,6 +283,13 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
   for (const a of hotAlerts) addHot(a.contactId, clip(a.title || a.body, 90), 300, a.createdAt)
   for (const w of webinarAttended) {
     addHot(w.contactId, `Asistió al webinar “${clip(w.webinar.title, 40)}” (vio ${w.watchedPct}%) — llámale mientras está caliente.`, 200 + w.watchedPct, w.firstJoinedAt || new Date())
+  }
+  // Buyers showing real intent (saved homes, repeat visits, timeline, replies).
+  const intent = await computeBuyerIntent(now).catch(e => { console.warn("[hoy] intent skip:", e?.message); return [] })
+  const intentById = new Map(intent.map(i => [i.contactId, i]))
+  for (const i of intent) {
+    if (i.level !== "HOT" || i.upcomingAppointment) continue
+    addHot(i.contactId, `Listo(a) para comprar — ${clip(i.reasons.join(", "), 80)}.`, 250 + i.points, now)
   }
   for (const c of hotScore) {
     const views = c.propertyViews.length
@@ -270,8 +311,38 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
         items.push({
           key: `hot-${c.id}`, kind: "hot", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
           doNotText: c.doNotText, at: h.at.toISOString(), reason: h.reason,
+          priority: 540 + Math.min(h.weight, 400) / 2,
+          why: h.weight >= 300 ? "Señales fuertes de compra esta semana" : "Lead activo — buen momento para llamar",
         })
       })
+  }
+
+  // 3b — older leads (2 weeks to 2 months) that nobody ever called. They used
+  // to drop off Hoy after 14 days even though Catherine never reached them.
+  const uncalled = await prisma.contact.findMany({
+    where: {
+      isArchived: false, doNotCall: false, phone: { not: null },
+      createdAt: { lt: newSince, gte: new Date(now.getTime() - 60 * 86400000) },
+      activities: { none: HUMAN_TOUCH },
+      dialerCalls: { none: { agentId: { not: null } } },
+      OR: [{ source: null }, { source: { not: "IMPORT" } }],
+      NOT: { pipelineLeads: { some: { stage: { name: { in: ["Closed", "Lost", "Bad Leads", "Do Not Contact", "Unqualified", "Realtor"] } } } } },
+    },
+    orderBy: [{ leadScore: "desc" }, { createdAt: "desc" }],
+    take: 8,
+    select: contactSelect,
+  }).catch(e => { console.warn("[hoy] uncalled skip:", e?.message); return [] })
+  for (const c of uncalled) {
+    if (seen.has(c.id)) continue
+    seen.add(c.id)
+    const days = Math.floor((now.getTime() - c.createdAt.getTime()) / 86400000)
+    items.push({
+      key: `uncalled-${c.id}`, kind: "uncalled", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
+      doNotText: c.doNotText, at: c.createdAt.toISOString(),
+      reason: `Llegó hace ${days} días${c.source ? ` (${clip(c.source, 30)})` : ""} y nunca le has llamado tú — solo Sofía.`,
+      priority: 480 - days + Math.min(c.leadScore || 0, 60) / 2,
+      why: "Nunca le has llamado personalmente",
+    })
   }
 
   // 4 — today's tasks (calls first) and appointments
@@ -287,6 +358,8 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
       name: c ? name(c) : t.title, phone: c?.phone || null, email: c?.email || null, doNotText: c?.doNotText,
       at: (t.dueDate || t.createdAt).toISOString(),
       reason: `${t.type === "CALL" ? "📞 Llamada" : "Tarea"}${overdue ? " atrasada" : " de hoy"}: ${clip(t.title, 70)}`,
+      priority: (t.type === "CALL" ? (overdue ? 700 : 660) : (overdue ? 560 : 520)) + (t.priority === "HIGH" ? 30 : 0),
+      why: overdue ? "Tarea atrasada" : "Tarea para hoy",
     })
   }
   for (const a of appts) {
@@ -297,8 +370,41 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
       name: c ? name(c) : a.title, phone: c?.phone || null, email: c?.email || null, doNotText: c?.doNotText,
       at: a.startTime.toISOString(),
       reason: `Cita a las ${time}: ${clip(a.title, 60)}${a.location ? ` · ${clip(a.location, 40)}` : ""}`,
+      ...apptRank(a.startTime, now),
     })
   }
 
-  return items
+  return rank(items, intentById)
+}
+
+/**
+ * Final order: each row's own urgency, plus how far along the person's deal
+ * is and whether they can buy now (pre-approved or cash). Highest first.
+ */
+async function rank(items: HoyItem[], intentById: Map<string, { reasons: string[] }>): Promise<HoyItem[]> {
+  const ids = Array.from(new Set(items.map(i => i.contactId).filter((x): x is string => !!x)))
+  const leads = ids.length
+    ? await prisma.pipelineLead.findMany({
+        where: { contactId: { in: ids } },
+        orderBy: { updatedAt: "desc" },
+        select: { contactId: true, stage: { select: { name: true } } },
+      }).catch(() => [])
+    : []
+  const stageOf = new Map<string, string>()
+  for (const l of leads) if (!stageOf.has(l.contactId)) stageOf.set(l.contactId, l.stage.name)
+
+  for (const i of items) {
+    if (!i.contactId) continue
+    const stage = stageOf.get(i.contactId) || null
+    i.stage = stage
+    // Contract dates and appointments are already timed; the bonus is for
+    // choosing between people.
+    if (i.kind === "deadline" || i.kind === "appt") continue
+    const bonus = (stage && STAGE_BONUS[stage]) || 0
+    const canBuy = intentById.get(i.contactId)?.reasons.some(r => /pre-aprobado|contado/.test(r)) || false
+    i.priority += bonus + (canBuy ? 60 : 0)
+    if (bonus >= 110) i.why = `${i.why} · ya está en ${stage}`
+    else if (canBuy) i.why = `${i.why} · pre-aprobado o de contado`
+  }
+  return items.sort((a, b) => b.priority - a.priority || a.at.localeCompare(b.at))
 }

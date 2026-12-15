@@ -2,19 +2,22 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature } from "lucide-react"
+import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature, PhoneOff } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import type { HoyItem, HoyKind } from "@/lib/hoy"
 
-const SECTIONS: { kind: HoyKind; title: string; hint: string; icon: React.ElementType; tone: string }[] = [
-  { kind: "deadline", title: "Fechas de contrato", hint: "Escrow, inspección, financiamiento y cierre que vencen pronto. Marca Listo cuando se cumpla.", icon: FileSignature, tone: "text-rose-700 bg-rose-50" },
-  { kind: "new", title: "Leads nuevos sin llamar", hint: "Llama primero a los que llevan más tiempo esperando", icon: UserPlus, tone: "text-blue-700 bg-blue-50" },
-  { kind: "replied", title: "Te respondieron", hint: "Escribieron y esperan una respuesta tuya", icon: Reply, tone: "text-green-700 bg-green-50" },
-  { kind: "hot", title: "Leads calientes", hint: "Vieron propiedades, asistieron al webinar o tienen score alto", icon: Flame, tone: "text-red-700 bg-red-50" },
-  { kind: "task", title: "Llamadas y tareas de hoy", hint: "Pendientes con fecha de hoy o atrasadas", icon: ListChecks, tone: "text-amber-700 bg-amber-50" },
-  { kind: "appt", title: "Citas de hoy", hint: "", icon: CalendarClock, tone: "text-purple-700 bg-purple-50" },
-]
+// What each kind of row is. The list itself is one ranked order (lib/hoy.ts).
+const KINDS: Record<HoyKind, { label: string; icon: React.ElementType; tone: string }> = {
+  deadline: { label: "Fecha de contrato", icon: FileSignature, tone: "text-rose-700 bg-rose-50" },
+  appt: { label: "Cita", icon: CalendarClock, tone: "text-purple-700 bg-purple-50" },
+  replied: { label: "Te respondió", icon: Reply, tone: "text-green-700 bg-green-50" },
+  new: { label: "Lead nuevo", icon: UserPlus, tone: "text-blue-700 bg-blue-50" },
+  hot: { label: "Caliente", icon: Flame, tone: "text-red-700 bg-red-50" },
+  task: { label: "Tarea", icon: ListChecks, tone: "text-amber-700 bg-amber-50" },
+  uncalled: { label: "Nunca llamado", icon: PhoneOff, tone: "text-slate-700 bg-slate-100" },
+}
+const KIND_ORDER: HoyKind[] = ["deadline", "appt", "replied", "new", "hot", "task", "uncalled"]
 
 function WhatsAppIcon({ className }: { className?: string }) {
   return (
@@ -29,8 +32,15 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
   const [askOutcome, setAskOutcome] = useState<string | null>(null)
   const { toast } = useToast()
 
-  const groups = useMemo(() => SECTIONS.map(s => ({ ...s, rows: items.filter(i => i.kind === s.kind) })), [items])
-  const callableIds = Array.from(new Set(items.filter(i => i.phone && i.contactId && i.kind !== "appt" && i.kind !== "deadline").map(i => i.contactId!)))
+  const [filter, setFilter] = useState<HoyKind | "all">("all")
+  const ranked = useMemo(() => [...items].sort((a, b) => b.priority - a.priority || a.at.localeCompare(b.at)), [items])
+  const counts = useMemo(() => {
+    const c = {} as Record<HoyKind, number>
+    for (const i of items) c[i.kind] = (c[i.kind] || 0) + 1
+    return c
+  }, [items])
+  const shown = filter === "all" ? ranked : ranked.filter(i => i.kind === filter)
+  const callableIds = Array.from(new Set(ranked.filter(i => i.phone && i.contactId && i.kind !== "appt" && i.kind !== "deadline").map(i => i.contactId!)))
 
   const today = new Date().toLocaleDateString("es-US", { weekday: "long", day: "numeric", month: "long", timeZone: "America/New_York" })
   const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" }))
@@ -54,7 +64,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
 
   // Calls can carry an outcome (runs the same follow-up as a logged call);
   // the other kinds are simply marked done.
-  const wantsOutcome = (i: HoyItem) => !!i.contactId && (i.kind === "new" || i.kind === "hot" || (i.kind === "task" && /llamada/i.test(i.reason)))
+  const wantsOutcome = (i: HoyItem) => !!i.contactId && (i.kind === "new" || i.kind === "hot" || i.kind === "uncalled" || (i.kind === "task" && /llamada/i.test(i.reason)))
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-5 md:py-8">
@@ -67,7 +77,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
         <div className="flex-1 min-w-[200px] text-sm text-gray-700">
           {items.length === 0
             ? "No hay nadie pendiente ahora mismo."
-            : <><span className="font-bold text-gray-900">{items.length}</span> pendientes para hoy, en el orden en que conviene atenderlos.</>}
+            : <><span className="font-bold text-gray-900">{items.length}</span> pendientes, en el orden que más te acerca a cerrar. Empieza por arriba.</>}
         </div>
         {callableIds.length > 0 && (
           <Link
@@ -86,23 +96,37 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
         <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">No se pudo cargar la lista. Recarga la página.</div>
       )}
 
-      <div className="space-y-6">
-        {groups.filter(g => g.rows.length > 0).map(g => (
-          <section key={g.kind} aria-labelledby={`hoy-${g.kind}`}>
-            <div className="flex items-center gap-2 mb-2">
-              <span className={cn("p-1.5 rounded-lg", g.tone)}><g.icon className="w-4 h-4" /></span>
-              <h2 id={`hoy-${g.kind}`} className="font-semibold text-gray-900">{g.title}</h2>
-              <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{g.rows.length}</span>
-            </div>
-            {g.hint && <p className="text-xs text-gray-500 mb-2 ml-9">{g.hint}</p>}
-            <ul className="space-y-2">
-              {g.rows.map(item => {
+      {items.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1 mb-4 -mx-1 px-1" role="group" aria-label="Filtrar la lista">
+          {(["all", ...KIND_ORDER.filter(k => counts[k])] as (HoyKind | "all")[]).map(k => (
+            <button key={k} onClick={() => setFilter(k)} aria-pressed={filter === k}
+              className={cn("flex-shrink-0 text-xs px-3 py-1.5 rounded-full border whitespace-nowrap",
+                filter === k ? "bg-gray-900 text-white border-gray-900" : "border-gray-200 text-gray-600 hover:bg-gray-50")}>
+              {k === "all" ? `Todo (${items.length})` : `${KINDS[k].label} (${counts[k]})`}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div>
+            <ol className="space-y-2">
+              {shown.map((item, idx) => {
                 const textHref = item.contactId ? `/inbox?contact=${item.contactId}&via=sms` : null
                 const waHref = item.contactId ? `/inbox?contact=${item.contactId}&via=whatsapp` : null
                 return (
                   <li key={item.key} className="bg-white border border-gray-200 rounded-2xl p-3 md:p-4 shadow-sm">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
+                    <div className="flex items-start gap-3">
+                      <span aria-hidden className={cn("flex-shrink-0 w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center",
+                        filter === "all" && idx < 3 ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-500")}>{idx + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                          {(() => { const K = KINDS[item.kind]; return (
+                            <span className={cn("inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full", K.tone)}>
+                              <K.icon className="w-3 h-3" aria-hidden /> {K.label}
+                            </span>
+                          ) })()}
+                          {item.stage && <span className="text-[11px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{item.stage}</span>}
+                        </div>
                         {item.transactionId ? (
                           <Link href={`/transactions/${item.transactionId}`} className="font-semibold text-gray-900 hover:underline">{item.name}</Link>
                         ) : item.contactId ? (
@@ -114,6 +138,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
                           <Sparkles className="w-3.5 h-3.5 text-lofty-500 flex-shrink-0 mt-0.5" aria-label="Sofía" />
                           <span>{item.reason}</span>
                         </p>
+                        <p className="text-xs text-gray-500 mt-1"><span className="font-medium text-gray-700">Por qué aquí:</span> {item.why}</p>
                       </div>
                     </div>
 
@@ -165,9 +190,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
                   </li>
                 )
               })}
-            </ul>
-          </section>
-        ))}
+            </ol>
       </div>
 
       {items.length === 0 && !failed && (
