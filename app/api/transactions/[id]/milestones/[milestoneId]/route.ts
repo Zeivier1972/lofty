@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { parseDay } from "@/lib/transaction-flow"
 
 export async function PATCH(req: Request, { params }: { params: { id: string; milestoneId: string } }) {
   const session = await auth()
@@ -15,7 +16,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; mi
     data.completedDate = body.status === "COMPLETED" ? new Date() : null
   }
   if (body.name) data.name = body.name
-  if (body.dueDate !== undefined) data.dueDate = body.dueDate ? new Date(body.dueDate) : null
+  if (body.dueDate !== undefined) data.dueDate = parseDay(body.dueDate)
   if (body.notes !== undefined) data.notes = body.notes
 
   const milestone = await prisma.transactionMilestone.update({

@@ -152,7 +152,8 @@ export default function PortalDocumentsClient({ transaction }: { transaction: Tr
                     </div>
                     <div className="flex-1">
                       <div className="text-sm font-semibold text-gray-900">{m.name}</div>
-                      {m.notes && <div className="text-xs text-gray-500 mt-0.5">{m.notes}</div>}
+                      {/* AUTO: notes are Catherine's own reminder that the date is an estimate */}
+                      {m.notes && !m.notes.startsWith("AUTO:") && <div className="text-xs text-gray-500 mt-0.5">{m.notes}</div>}
                       {m.dueDate && (
                         <div className="text-xs text-amber-600 mt-0.5 font-medium">
                           Due: {new Date(m.dueDate).toLocaleDateString("en-US", { month: "long", day: "numeric" })}

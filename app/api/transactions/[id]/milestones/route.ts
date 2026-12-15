@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { parseDay } from "@/lib/transaction-flow"
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await auth()
@@ -15,7 +16,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     data: {
       transactionId: params.id,
       name: name.trim(),
-      dueDate: dueDate ? new Date(dueDate) : undefined,
+      dueDate: parseDay(dueDate) ?? undefined,
       order: order ?? 99,
     },
   })

@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3 } from "lucide-react"
+import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import type { HoyItem, HoyKind } from "@/lib/hoy"
 
 const SECTIONS: { kind: HoyKind; title: string; hint: string; icon: React.ElementType; tone: string }[] = [
+  { kind: "deadline", title: "Fechas de contrato", hint: "Escrow, inspección, financiamiento y cierre que vencen pronto. Marca Listo cuando se cumpla.", icon: FileSignature, tone: "text-rose-700 bg-rose-50" },
   { kind: "new", title: "Leads nuevos sin llamar", hint: "Llama primero a los que llevan más tiempo esperando", icon: UserPlus, tone: "text-blue-700 bg-blue-50" },
   { kind: "replied", title: "Te respondieron", hint: "Escribieron y esperan una respuesta tuya", icon: Reply, tone: "text-green-700 bg-green-50" },
   { kind: "hot", title: "Leads calientes", hint: "Vieron propiedades, asistieron al webinar o tienen score alto", icon: Flame, tone: "text-red-700 bg-red-50" },
@@ -29,7 +30,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
   const { toast } = useToast()
 
   const groups = useMemo(() => SECTIONS.map(s => ({ ...s, rows: items.filter(i => i.kind === s.kind) })), [items])
-  const callableIds = Array.from(new Set(items.filter(i => i.phone && i.contactId && i.kind !== "appt").map(i => i.contactId!)))
+  const callableIds = Array.from(new Set(items.filter(i => i.phone && i.contactId && i.kind !== "appt" && i.kind !== "deadline").map(i => i.contactId!)))
 
   const today = new Date().toLocaleDateString("es-US", { weekday: "long", day: "numeric", month: "long", timeZone: "America/New_York" })
   const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" }))
@@ -42,7 +43,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
       const res = await fetch("/api/hoy/done", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contactId: item.contactId, taskId: item.taskId, appointmentId: item.appointmentId, outcome }),
+        body: JSON.stringify({ contactId: item.milestoneId ? undefined : item.contactId, taskId: item.taskId, appointmentId: item.appointmentId, milestoneId: item.milestoneId, outcome }),
       })
       if (!res.ok) throw new Error()
     } catch {
@@ -66,7 +67,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
         <div className="flex-1 min-w-[200px] text-sm text-gray-700">
           {items.length === 0
             ? "No hay nadie pendiente ahora mismo."
-            : <><span className="font-bold text-gray-900">{items.length}</span> personas para contactar hoy, en el orden en que conviene llamarlas.</>}
+            : <><span className="font-bold text-gray-900">{items.length}</span> pendientes para hoy, en el orden en que conviene atenderlos.</>}
         </div>
         {callableIds.length > 0 && (
           <Link
@@ -102,7 +103,9 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
                   <li key={item.key} className="bg-white border border-gray-200 rounded-2xl p-3 md:p-4 shadow-sm">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        {item.contactId ? (
+                        {item.transactionId ? (
+                          <Link href={`/transactions/${item.transactionId}`} className="font-semibold text-gray-900 hover:underline">{item.name}</Link>
+                        ) : item.contactId ? (
                           <Link href={`/contacts/${item.contactId}`} className="font-semibold text-gray-900 hover:underline">{item.name}</Link>
                         ) : (
                           <span className="font-semibold text-gray-900">{item.name}</span>

@@ -92,11 +92,11 @@ async function searchContacts(q: string, take = 10) {
 export const TOOLS: Tool[] = [
   {
     name: "hoy",
-    description: "Lista de Hoy: a quién contactar ahora (leads nuevos sin llamar, personas que respondieron, leads calientes, tareas y citas de hoy), en orden de prioridad. Today's who-to-contact list.",
+    description: "Lista de Hoy: a quién contactar ahora (fechas de contrato por vencer, leads nuevos sin llamar, personas que respondieron, leads calientes, tareas y citas de hoy), en orden de prioridad. Today's who-to-contact list.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: async (_a, ctx) => {
       const items = await getHoyItems(ctx.userId || undefined)
-      const label = { new: "Lead nuevo", replied: "Respondió", hot: "Caliente", task: "Tarea", appt: "Cita" } as const
+      const label = { deadline: "Fecha de contrato", new: "Lead nuevo", replied: "Respondió", hot: "Caliente", task: "Tarea", appt: "Cita" } as const
       return {
         total: items.length,
         items: items.slice(0, 40).map(i => ({ tipo: label[i.kind], nombre: i.name, contactId: i.contactId, telefono: i.phone, motivo: i.reason })),

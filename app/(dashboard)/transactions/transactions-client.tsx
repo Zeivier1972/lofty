@@ -12,6 +12,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { cn, formatCurrency, formatDate, getStatusColor } from "@/lib/utils"
 import HelpPanel from "@/components/help-panel"
+import ContactPicker from "@/components/contact-picker"
 
 interface TransactionsClientProps {
   transactions: any[]
@@ -42,9 +43,10 @@ export default function TransactionsClient({ transactions, stats }: Transactions
   const [saving, setSaving] = useState(false)
   const [txList, setTxList] = useState(transactions)
   const [form, setForm] = useState({
-    title: "", address: "", city: "", state: "FL", zip: "", type: "BUYER", status: "ACTIVE_LISTING",
-    listPrice: "", salePrice: "", commissionPercent: "", closeDate: "",
+    title: "", address: "", city: "", state: "FL", zip: "", type: "BUYER", status: "UNDER_CONTRACT",
+    listPrice: "", salePrice: "", commissionPercent: "", closeDate: "", contractDate: "", earnestMoneyDueDate: "",
   })
+  const [client, setClient] = useState<{ id: string; firstName: string; lastName: string } | null>(null)
 
   // Live GCI preview so Catherine sees her commission as she types.
   const gciPreview = (() => {
@@ -69,6 +71,9 @@ export default function TransactionsClient({ transactions, stats }: Transactions
           salePrice: form.salePrice || undefined,
           commissionPercent: form.commissionPercent || undefined,
           closeDate: form.closeDate || undefined,
+          contractDate: form.contractDate || undefined,
+          earnestMoneyDueDate: form.earnestMoneyDueDate || undefined,
+          contactId: client?.id,
         }),
       })
       const data = await res.json()
@@ -264,7 +269,7 @@ export default function TransactionsClient({ transactions, stats }: Transactions
       {/* New Transaction Modal */}
       {showNew && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-5 border-b border-gray-100">
               <h2 className="font-semibold text-gray-900">Nueva Transacción</h2>
               <button onClick={() => setShowNew(false)} className="text-gray-400 hover:text-gray-600">
@@ -276,10 +281,22 @@ export default function TransactionsClient({ transactions, stats }: Transactions
                 <label className="text-xs text-gray-500 mb-1 block">Título *</label>
                 <input value={form.title} onChange={e => setField("title", e.target.value)} placeholder="ej: 1234 SW 5th St - Compra" className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
               </div>
+              <div>
+                <label className="text-xs text-gray-500 mb-1 block">Cliente</label>
+                {client ? (
+                  <div className="flex items-center justify-between border border-blue-200 bg-blue-50 rounded-xl px-3 py-2 text-sm">
+                    <span>{client.firstName} {client.lastName}</span>
+                    <button type="button" onClick={() => setClient(null)} className="text-gray-400 hover:text-gray-600" aria-label="Quitar cliente"><X className="w-4 h-4" /></button>
+                  </div>
+                ) : (
+                  <ContactPicker onPick={setClient} />
+                )}
+                <p className="text-[11px] text-gray-400 mt-1">Vincula el cliente para que cuente en tus reportes y reciba el seguimiento post-cierre.</p>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs text-gray-500 mb-1 block">Tipo</label>
-                  <select value={form.type} onChange={e => setField("type", e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
+                  <select value={form.type} onChange={e => { const t = e.target.value; setForm(f => ({ ...f, type: t, status: t === "SELLER" ? "ACTIVE_LISTING" : f.status === "ACTIVE_LISTING" ? "UNDER_CONTRACT" : f.status })) }} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
                     {TX_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
@@ -332,6 +349,21 @@ export default function TransactionsClient({ transactions, stats }: Transactions
                   <input type="date" value={form.closeDate} onChange={e => setField("closeDate", e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Fecha efectiva del contrato</label>
+                  <input type="date" value={form.contractDate} onChange={e => setField("contractDate", e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Escrow vence</label>
+                  <input type="date" value={form.earnestMoneyDueDate} onChange={e => setField("earnestMoneyDueDate", e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
+                </div>
+              </div>
+              {form.status !== "ACTIVE_LISTING" && form.status !== "CLOSED" && form.status !== "CANCELLED" && (
+                <p className="text-[11px] text-gray-500 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
+                  Al crearla se agregan las fechas estándar del contrato de Florida (escrow, inspección, financiamiento, cierre) y recibirás un aviso 2 días antes de cada una.
+                </p>
+              )}
               {gciPreview != null && (
                 <div className="bg-green-50 border border-green-100 rounded-xl px-3 py-2 text-sm text-green-700 font-medium">
                   Comisión estimada (GCI): {formatCurrency(gciPreview)}

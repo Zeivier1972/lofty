@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     let counts: MorningCounts | null = null
     try {
       const items = await getHoyItems()
-      counts = { new: 0, replied: 0, hot: 0, task: 0, appt: 0 }
+      counts = { deadline: 0, new: 0, replied: 0, hot: 0, task: 0, appt: 0 }
       for (const i of items) counts[i.kind]++
     } catch (e: any) {
       console.error("[system-check] Hoy counts failed:", e?.message || e)

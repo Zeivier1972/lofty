@@ -74,6 +74,13 @@ export async function register() {
 
   // 11:37 UTC (~7:30am ET): Sofía's morning briefing email for Catherine —
   // today's appointments, buy-now leads to call, replies, new leads.
+  // Contract deadlines (escrow, inspection, financing, closing): text + email
+  // Catherine about anything due within 2 days. 7:13 am Miami in winter.
+  schedule("13 12 * * *", () => {
+    fetch(`${base}/api/cron/transaction-deadlines`, { headers })
+      .catch(e => console.error("[cron] transaction-deadlines error:", e))
+  })
+
   schedule("37 11 * * *", () => {
     fetch(`${base}/api/cron/sofia-briefing`, { headers })
       .catch(e => console.error("[cron] sofia-briefing error:", e))
