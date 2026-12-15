@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { getDueItems, dueLabel } from "@/lib/transaction-flow"
 
 // "Hoy" — one ranked list of who Catherine should contact right now.
 // Order (by design, not by score): brand-new leads nobody has called yet,
@@ -6,7 +7,7 @@ import { prisma } from "@/lib/prisma"
 // and appointments. Each row carries a one-line reason so she knows why it
 // is there without opening the contact.
 
-export type HoyKind = "new" | "replied" | "hot" | "task" | "appt"
+export type HoyKind = "deadline" | "new" | "replied" | "hot" | "task" | "appt"
 
 export interface HoyItem {
   key: string
@@ -19,6 +20,8 @@ export interface HoyItem {
   at: string
   taskId?: string
   appointmentId?: string
+  milestoneId?: string
+  transactionId?: string
   doNotText?: boolean
 }
 
@@ -136,6 +139,18 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
 
   const items: HoyItem[] = []
   const seen = new Set<string>()
+
+  // 0 — contract dates (escrow, inspection, financing, closing) due within 3
+  // days or overdue. First, because a missed one can cost the whole deal.
+  const due = await getDueItems(3).catch(e => { console.warn("[hoy] deadlines skip:", e?.message); return [] })
+  for (const d of due) {
+    items.push({
+      key: `deadline-${d.milestoneId}`, kind: "deadline", milestoneId: d.milestoneId, transactionId: d.transactionId,
+      contactId: d.contactId, name: d.clientName || d.address, phone: d.phone, email: d.email, doNotText: d.doNotText,
+      at: d.dueDate.toISOString(),
+      reason: `${d.days < 0 ? "⚠️ " : "📅 "}${d.name} ${dueLabel(d.days)} · ${clip(d.address, 40)}`,
+    })
+  }
   const name = (c: { firstName: string; lastName: string | null }) => `${c.firstName} ${c.lastName || ""}`.trim()
 
   // 1 — new leads nobody has called, oldest first (they have waited longest)

@@ -2,13 +2,15 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   ArrowLeft, CheckCircle2, Circle, Clock, Plus, Trash2,
-  ExternalLink, FileText, Link2, Loader2, AlertCircle, User,
+  ExternalLink, FileText, Link2, Loader2, AlertCircle, User, CalendarDays,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import { Button } from "@/components/ui/button"
+import ContactPicker from "@/components/contact-picker"
 
 const STATUSES = [
   { value: "ACTIVE_LISTING", label: "Active Listing" },
@@ -36,9 +38,24 @@ interface Transaction {
   id: string; title: string; address: string; city: string; state: string
   type: string; status: string; salePrice: number | null; listPrice: number | null
   closeDate: string | null; contractDate: string | null; notes: string | null
+  earnestMoney: number | null; earnestMoneyDueDate: string | null
   milestones: Milestone[]; documents: Document[]
   contact: { id: string; firstName: string; lastName: string; email: string | null; phone: string | null } | null
 }
+
+const TZ = "America/New_York"
+const dayOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ }) : "")
+function daysLeft(iso: string): number {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TZ })
+  return Math.round((Date.parse(dayOf(iso)) - Date.parse(today)) / 86400000)
+}
+function dueText(d: number): string {
+  if (d < 0) return `venció hace ${-d}d`
+  if (d === 0) return "hoy"
+  if (d === 1) return "mañana"
+  return `en ${d}d`
+}
+const UNDER_CONTRACT = ["UNDER_CONTRACT", "PENDING", "INSPECTION", "APPRAISAL", "CLEAR_TO_CLOSE"]
 
 export default function TransactionDetailClient({ transaction: initial }: { transaction: Transaction }) {
   const [tx, setTx] = useState(initial)
@@ -52,6 +69,79 @@ export default function TransactionDetailClient({ transaction: initial }: { tran
   const [newDocUrl, setNewDocUrl] = useState("")
   const [addingDoc, setAddingDoc] = useState(false)
   const { toast } = useToast()
+  const router = useRouter()
+  const [savingDates, setSavingDates] = useState(false)
+  const [addingChecklist, setAddingChecklist] = useState(false)
+
+  function flowMessage(flow: any): string {
+    if (!flow) return ""
+    return [
+      flow.checklist ? `Se agregaron ${flow.checklist} fechas del contrato.` : "",
+      flow.stage ? `Pipeline → ${flow.stage}.` : "",
+      flow.tasks ? "Ahora es cliente pasado: tareas de reseña y referidos creadas." : "",
+      flow.stopped ? `Se detuvieron ${flow.stopped} secuencia(s) automática(s).` : "",
+    ].filter(Boolean).join(" ")
+  }
+
+  async function patch(body: Record<string, unknown>) {
+    const res = await fetch(`/api/transactions/${tx.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) throw new Error("save failed")
+    return res.json()
+  }
+
+  async function saveDate(field: "contractDate" | "closeDate" | "earnestMoneyDueDate", value: string) {
+    setSavingDates(true)
+    try {
+      const data = await patch({ [field]: value || null })
+      setTx(prev => ({ ...prev, [field]: data.transaction[field] }))
+      // Open checklist items move with the date
+      router.refresh()
+      const fresh = await fetch(`/api/transactions/${tx.id}`).then(r => r.json()).catch(() => null)
+      if (fresh?.transaction?.milestones) setMilestones(fresh.transaction.milestones)
+      toast({ title: "Fecha guardada", description: milestones.length ? "Las fechas pendientes del checklist se ajustaron." : undefined })
+    } catch {
+      toast({ title: "No se pudo guardar la fecha", variant: "destructive" })
+    } finally {
+      setSavingDates(false)
+    }
+  }
+
+  async function saveEarnest(value: string) {
+    try {
+      const data = await patch({ earnestMoney: value })
+      setTx(prev => ({ ...prev, earnestMoney: data.transaction.earnestMoney }))
+    } catch {
+      toast({ title: "No se pudo guardar", variant: "destructive" })
+    }
+  }
+
+  async function linkContact(c: { id: string; firstName: string; lastName: string }) {
+    try {
+      const data = await patch({ contactId: c.id })
+      setTx(prev => ({ ...prev, contact: { id: c.id, firstName: c.firstName, lastName: c.lastName, email: null, phone: null } }))
+      toast({ title: `Cliente vinculado: ${c.firstName} ${c.lastName}`, description: flowMessage(data.flow) || undefined })
+      router.refresh()
+    } catch {
+      toast({ title: "No se pudo vincular el cliente", variant: "destructive" })
+    }
+  }
+
+  async function addChecklist() {
+    setAddingChecklist(true)
+    try {
+      const res = await fetch(`/api/transactions/${tx.id}/checklist`, { method: "POST" })
+      const data = await res.json()
+      if (data.milestones) setMilestones(data.milestones)
+      toast({ title: data.created ? `Se agregaron ${data.created} fechas del contrato` : "Ya tiene fechas" })
+      router.refresh()
+    } finally {
+      setAddingChecklist(false)
+    }
+  }
 
   async function updateStatus(status: string) {
     setSavingStatus(true)
@@ -62,8 +152,13 @@ export default function TransactionDetailClient({ transaction: initial }: { tran
         body: JSON.stringify({ status }),
       })
       const data = await res.json()
-      setTx(prev => ({ ...prev, status: data.transaction.status }))
-      toast({ title: "Estado actualizado", description: STATUSES.find(s => s.value === status)?.label })
+      setTx(prev => ({ ...prev, status: data.transaction.status, contractDate: data.transaction.contractDate, closeDate: data.transaction.closeDate }))
+      toast({ title: `Estado: ${STATUSES.find(s => s.value === status)?.label}`, description: flowMessage(data.flow) || undefined })
+      if (data.flow?.checklist) {
+        const fresh = await fetch(`/api/transactions/${tx.id}`).then(r => r.json()).catch(() => null)
+        if (fresh?.transaction?.milestones) setMilestones(fresh.transaction.milestones)
+      }
+      router.refresh()
     } finally {
       setSavingStatus(false)
     }
@@ -196,6 +291,44 @@ export default function TransactionDetailClient({ transaction: initial }: { tran
         )}
       </div>
 
+      {/* Key contract dates + client link */}
+      <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-4">
+        <h2 className="font-semibold text-gray-900 flex items-center gap-2">
+          <CalendarDays className="w-4 h-4 text-rose-500" />
+          Fechas del contrato
+          {savingDates && <Loader2 className="w-3.5 h-3.5 animate-spin text-gray-400" />}
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label className="text-xs text-gray-500">
+            Fecha efectiva del contrato
+            <input type="date" defaultValue={dayOf(tx.contractDate)} onBlur={e => e.target.value !== dayOf(tx.contractDate) && saveDate("contractDate", e.target.value)} className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-800" />
+          </label>
+          <label className="text-xs text-gray-500">
+            Fecha de cierre
+            <input type="date" defaultValue={dayOf(tx.closeDate)} onBlur={e => e.target.value !== dayOf(tx.closeDate) && saveDate("closeDate", e.target.value)} className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-800" />
+          </label>
+          <label className="text-xs text-gray-500">
+            Escrow vence
+            <input type="date" defaultValue={dayOf(tx.earnestMoneyDueDate)} onBlur={e => e.target.value !== dayOf(tx.earnestMoneyDueDate) && saveDate("earnestMoneyDueDate", e.target.value)} className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-800" />
+          </label>
+          <label className="text-xs text-gray-500">
+            Depósito (escrow) $
+            <input type="number" defaultValue={tx.earnestMoney ?? ""} onBlur={e => saveEarnest(e.target.value)} placeholder="10000" className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-800" />
+          </label>
+        </div>
+        <p className="text-[11px] text-gray-400">
+          Al cambiar una fecha, los pasos pendientes del checklist se recalculan. Catherine recibe un texto y un email 2 días antes de cada fecha.
+        </p>
+        {!tx.contact && (
+          <div className="pt-3 border-t border-gray-50 space-y-2">
+            <p className="text-sm text-amber-700 flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4" /> Esta transacción no tiene cliente. Vincúlalo para que cuente en tus reportes y reciba el seguimiento post-cierre.
+            </p>
+            <ContactPicker onPick={linkContact} />
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Milestones */}
         <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-4">
@@ -206,7 +339,15 @@ export default function TransactionDetailClient({ transaction: initial }: { tran
 
           <div className="space-y-1.5">
             {milestones.length === 0 && (
-              <p className="text-xs text-gray-400 py-2">Sin hitos. Agrega los pasos del proceso.</p>
+              <div className="py-2 space-y-2">
+                <p className="text-xs text-gray-400">Sin hitos todavía.</p>
+                {(UNDER_CONTRACT.includes(tx.status) || tx.contractDate) && (
+                  <Button onClick={addChecklist} disabled={addingChecklist} size="sm" className="bg-rose-600 hover:bg-rose-700">
+                    {addingChecklist ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                    Agregar fechas del contrato (Florida)
+                  </Button>
+                )}
+              </div>
             )}
             {milestones.map(m => (
               <div key={m.id} className="flex items-center gap-3 group">
@@ -216,11 +357,18 @@ export default function TransactionDetailClient({ transaction: initial }: { tran
                 <span className={cn("flex-1 text-sm", m.status === "COMPLETED" && "line-through text-gray-400")}>
                   {m.name}
                 </span>
-                {m.dueDate && m.status !== "COMPLETED" && (
-                  <span className="text-[10px] text-gray-400 shrink-0">
-                    {new Date(m.dueDate).toLocaleDateString("es-US", { month: "short", day: "numeric" })}
-                  </span>
-                )}
+                {m.dueDate && m.status !== "COMPLETED" && (() => {
+                  const d = daysLeft(m.dueDate)
+                  return (
+                    <span
+                      title={m.notes?.startsWith("AUTO:") ? "Fecha estimada con los plazos estándar FR/BAR. Verifica tu contrato." : undefined}
+                      className={cn("text-[11px] shrink-0 px-1.5 py-0.5 rounded-md",
+                        d < 0 ? "bg-red-100 text-red-700 font-semibold" : d <= 2 ? "bg-amber-100 text-amber-800 font-semibold" : "text-gray-400")}
+                    >
+                      {new Date(m.dueDate).toLocaleDateString("es-US", { month: "short", day: "numeric", timeZone: TZ })} · {dueText(d)}
+                    </span>
+                  )
+                })()}
                 <button
                   onClick={() => deleteMilestone(m.id)}
                   className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition-all"
