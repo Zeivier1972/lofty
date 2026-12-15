@@ -499,7 +499,7 @@ export async function POST(req: Request) {
               } else if (existingLead.stageId !== stageId) {
                 await prisma.pipelineLead.update({
                   where: { id: existingLead.id },
-                  data: { stageId },
+                  data: { stageId, enteredAt: new Date() },
                 }).catch(() => {})
                 stageMoved++
               }

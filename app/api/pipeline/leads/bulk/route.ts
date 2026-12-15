@@ -18,7 +18,7 @@ export async function PATCH(req: Request) {
     const stage = await prisma.pipelineStage.findUnique({ where: { id: stageId } })
     if (!stage) return NextResponse.json({ error: "Stage not found" }, { status: 404 })
 
-    await prisma.pipelineLead.updateMany({ where: { id: { in: ids } }, data: { stageId } })
+    await prisma.pipelineLead.updateMany({ where: { id: { in: ids }, stageId: { not: stageId } }, data: { stageId, enteredAt: new Date() } })
 
     // Log activity for each contact
     const leads = await prisma.pipelineLead.findMany({ where: { id: { in: ids } }, select: { contactId: true } })
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     if (toMove.length > 0) {
       await prisma.pipelineLead.updateMany({
         where: { id: { in: toMove.map(e => e.id) } },
-        data: { stageId },
+        data: { stageId, enteredAt: new Date() },
       })
     }
 

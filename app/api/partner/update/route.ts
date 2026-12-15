@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       orderBy: { updatedAt: "desc" },
     })
     if (existingLead) {
-      await prisma.pipelineLead.update({ where: { id: existingLead.id }, data: { stageId: stage.id } })
+      if (existingLead.stageId !== stage.id) await prisma.pipelineLead.update({ where: { id: existingLead.id }, data: { stageId: stage.id, enteredAt: new Date() } })
     } else {
       await prisma.pipelineLead.create({ data: { contactId: referral.contact.id, stageId: stage.id } })
     }

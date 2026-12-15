@@ -96,7 +96,7 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: async (_a, ctx) => {
       const items = await getHoyItems(ctx.userId || undefined)
-      const label = { deadline: "Fecha de contrato", new: "Lead nuevo", replied: "Respondió", hot: "Caliente", task: "Tarea", appt: "Cita", uncalled: "Nunca llamado" } as const
+      const label = { deadline: "Fecha de contrato", new: "Lead nuevo", replied: "Respondió", hot: "Caliente", task: "Tarea", appt: "Cita", uncalled: "Nunca llamado", stale: "Estancado" } as const
       return {
         total: items.length,
         items: items.slice(0, 40).map(i => ({ tipo: label[i.kind], nombre: i.name, contactId: i.contactId, telefono: i.phone, motivo: i.reason, prioridad: i.why })),

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { handleShowingDone } from "@/lib/lead-flow"
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   try {
@@ -23,6 +24,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
           contactId: appointment.contactId,
         },
       })
+    }
+
+    // A property visit happened: the deal moves to Showing (never back).
+    if (status === "COMPLETED" && appointment.type === "SHOWING" && appointment.contactId) {
+      await handleShowingDone(appointment.contactId).catch(e => console.error("[appointments] showing move failed:", e))
     }
 
     return NextResponse.json(appointment)

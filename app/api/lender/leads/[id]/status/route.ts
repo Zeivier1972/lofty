@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getLoanOfficer } from "@/lib/lender-auth"
+import { handlePreApproved } from "@/lib/lead-flow"
 
 const VALID_STATUSES = ["NEW", "CONTACTED", "PRE_APPROVED", "DOCS_REQUESTED", "CLOSED", "LOST"]
 
@@ -31,6 +32,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       contactId: share.contactId,
     },
   }).catch(() => {})
+
+  if (loStatus === "PRE_APPROVED" && share.loStatus !== "PRE_APPROVED") {
+    await handlePreApproved(share.contactId, partner.name || "El prestamista")
+      .catch(e => console.error("[lender] pre-approval flow failed:", e))
+  }
 
   return NextResponse.json({ success: true })
 }

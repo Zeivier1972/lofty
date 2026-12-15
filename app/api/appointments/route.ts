@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { sendEmail } from "@/lib/email"
 import { sendSMS } from "@/lib/sms"
 import { parseMiamiWallTime } from "@/lib/miami-time"
+import { handleAppointmentBooked } from "@/lib/lead-flow"
 
 export async function POST(req: Request) {
   try {
@@ -48,6 +49,10 @@ export async function POST(req: Request) {
     })
 
     if (contactId) {
+      // Booked by Catherine: move the deal to Appointment Set (never back).
+      // Her own plans for the client keep running.
+      await handleAppointmentBooked(contactId, { stopSequences: false })
+        .catch(e => console.error("[appointments] stage move failed:", e))
       await prisma.activity.create({
         data: {
           type: "APPOINTMENT_SCHEDULED",
