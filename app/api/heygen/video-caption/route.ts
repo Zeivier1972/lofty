@@ -20,7 +20,7 @@ const PLATFORM_FORMATS: Record<string, string> = {
 - Explica el valor del video en la primera oración
 - Incluye 1-2 datos específicos del mercado de Miami
 - CTA: "Escríbeme al (305) 283-0872" o "Agenda tu consulta gratuita hoy"
-- Termina con 3-4 hashtags: #MiamiRealEstate #BieneRaices #CatherineGomezRealtor #SouthFlorida`,
+- Termina con 3-4 hashtags: #MiamiRealEstate #BienesRaices #CatherineGomezRealtor #SouthFlorida`,
 
   YOUTUBE: `YouTube Shorts descripción SEO:
 Primero escribe: TÍTULO: [título SEO de 60 chars max, incluye keyword + año 2026]
@@ -30,14 +30,14 @@ Luego la descripción (300-400 palabras):
 - Menciona: Catherine Gomez Realtor, Miami, South Florida, año 2026
 - Sección de recursos: "📞 (305) 283-0872"
 - Termina con: "🔔 Suscríbete para más consejos de bienes raíces en Miami en español"
-- Hashtags: #MiamiRealEstate #Shorts #BieneRaices #CatherineGomezRealtor #SouthFlorida`,
+- Hashtags: #MiamiRealEstate #Shorts #BienesRaices #CatherineGomezRealtor #SouthFlorida`,
 
   TIKTOK: `TikTok video caption:
 - 80-100 palabras en español
 - Primeras palabras = gancho que detiene el scroll
 - Tono casual y directo
 - CTA: "¡Comenta MIAMI abajo!" o "¡Sígueme para más consejos!"
-- Hashtags trending: #Miami #RealEstate #Invertir #BieneRaices #MiamiRealtor #FYP #CasaMiami #FloridaHomes`,
+- Hashtags trending: #Miami #RealEstate #Invertir #BienesRaices #MiamiRealtor #FYP #CasaMiami #FloridaHomes`,
 
   LINKEDIN: `LinkedIn video post:
 - 200-250 palabras, tono profesional con autoridad de mercado
