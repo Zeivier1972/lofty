@@ -47,6 +47,9 @@ export async function POST(req: Request) {
     if (updated?.status === "PUBLISHED") {
       return NextResponse.json({ success: true })
     }
+    if (updated?.status === "TIKTOK_REVIEW") {
+      return NextResponse.json({ success: true, note: "Lista en Redes sociales: ábrela y pulsa \"Publicar en TikTok\"." })
+    }
     return NextResponse.json(
       { success: false, error: updated?.errorMessage || "Publicación falló — revisa los logs" },
       { status: 500 }
