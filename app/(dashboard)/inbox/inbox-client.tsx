@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { formatDistanceToNow } from "date-fns"
 import { es } from "date-fns/locale"
 import { AiAssistBar } from "@/components/ui/ai-assist-bar"
+import MyCallButton from "@/components/my-call-button"
 import { useSearchParams } from "next/navigation"
 
 interface Thread {
@@ -398,9 +399,8 @@ export default function InboxClient() {
                 <div className="flex items-center gap-2">
                   <a href={`/contacts/${conversation.contact.id}`} className="text-xs text-lofty-600 hover:underline">Ver perfil</a>
                   {conversation.contact.phone && (
-                    <a href={`tel:${conversation.contact.phone}`} className="p-2 hover:bg-gray-100 rounded-full" title="Llamar">
-                      <Phone className="w-4 h-4 text-gray-500" />
-                    </a>
+                    <MyCallButton compact contactId={conversation.contact.id} phone={conversation.contact.phone}
+                      name={[conversation.contact.firstName, conversation.contact.lastName].filter(Boolean).join(" ")} onLogged={() => {}} />
                   )}
                 </div>
               </div>

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { notFound } from "next/navigation"
 import ContactDetailClient from "./contact-detail-client"
 import { buildContactSummary } from "@/lib/contact-summary"
+import { HUMAN_TOUCH } from "@/lib/hoy"
 
 export default async function ContactDetailPage({ params }: { params: { id: string } }) {
   const contact = await prisma.contact.findUnique({
@@ -58,11 +59,28 @@ export default async function ContactDetailPage({ params }: { params: { id: stri
     .map(a => ({ ...a, property: alertProperties.find(p => p.id === a.propertyId) || null }))
     .filter(a => a.property !== null)
 
-  const smsMessages = await prisma.sMSMessage.findMany({
-    where: { contactId: params.id },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  })
+  const [smsMessages, whatsAppMessages, myActivities] = await Promise.all([
+    prisma.sMSMessage.findMany({
+      where: { contactId: params.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    prisma.whatsAppMessage.findMany({
+      where: { contactId: params.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+    // Catherine's own calls/texts/"Listo" — loaded on their own so Sofía's
+    // automatic activity can never push them out of the latest 30.
+    prisma.activity.findMany({
+      where: { contactId: params.id, ...HUMAN_TOUCH },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+  ])
+  const seenActivity = new Set(contact.activities.map(a => a.id))
+  const activities = [...contact.activities, ...myActivities.filter(a => !seenActivity.has(a.id))]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 
   const pipeline = await prisma.pipeline.findFirst({
     where: { isDefault: true },
@@ -77,8 +95,9 @@ export default async function ContactDetailPage({ params }: { params: { id: stri
 
   return <ContactDetailClient
     summary={summary}
-    contact={JSON.parse(JSON.stringify(contact))}
+    contact={JSON.parse(JSON.stringify({ ...contact, activities }))}
     smsMessages={JSON.parse(JSON.stringify(smsMessages))}
+    whatsAppMessages={JSON.parse(JSON.stringify(whatsAppMessages))}
     stages={JSON.parse(JSON.stringify(pipeline?.stages || []))}
     pipelineId={pipeline?.id || ""}
     alertsSent={JSON.parse(JSON.stringify(alertsSent))}

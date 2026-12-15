@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic"
 
+import { recentlyHandled } from "@/lib/hoy"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { sendSMS } from "@/lib/sms"
@@ -42,7 +43,11 @@ export async function GET(req: Request) {
     select: { contactId: true },
   }).catch(() => [])
   const recentSet = new Set(recent.map(r => r.contactId))
-  const due = hot.filter(h => !recentSet.has(h.contactId)).slice(0, PER_RUN_CAP)
+  // Catherine already reached out herself (talked in the last 7 days, or tried
+  // in the last 3): no new "Llamar hoy" task, alert or Sofía text — that is
+  // what kept putting the same buyer back on Hoy.
+  const handled = await recentlyHandled(hot.map(h => h.contactId))
+  const due = hot.filter(h => !recentSet.has(h.contactId) && !handled.has(h.contactId)).slice(0, PER_RUN_CAP)
 
   const cfg = await prisma.aIConfig.findFirst({ select: { realtorName: true, realtorPhone: true, realtorEmail: true, calendlyUrl: true } }).catch(() => null)
   const agentName = (cfg?.realtorName || "Catherine").split(" ")[0]
