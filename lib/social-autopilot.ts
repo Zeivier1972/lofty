@@ -80,35 +80,42 @@ const DAILY_THEMES: string[] = [
   "historia de éxito — cómo ayudé a una familia hispana a comprar su primera casa",
 ]
 
+// Buyer-search keywords, checked against Google Keyword Planner (Dec 2026).
+// Number = average monthly Google searches in the Miami area (Colombia where
+// marked). Only searches someone makes when looking to buy are kept; brand
+// terms and owner topics (HOA, insurance) were dropped because they don't
+// bring buyers. Spanish first (primary audience), then English.
 const SEO_KEYWORDS = [
-  "Catherine Gomez Realtor",
-  "Miami real estate",
-  "Brickell Miami",
-  "Homestead Florida",
-  "Orlando Florida",
-  "pre-construcción Miami",
-  "inversión inmobiliaria",
-  "comprar casa Miami",
-  "propiedades Miami",
-  "South Florida real estate",
-  "condos Miami",
-  "Airbnb Miami investment",
-  "luxury real estate Miami",
-  "primera casa Miami",
-  "FHA loan Florida",
-  "costos cierre Florida",
-  "hipoteca Miami",
-  "Doral Miami",
-  "Kendall Florida",
-  "Coral Gables real estate",
-  "Aventura condos",
-  "Miami Beach propiedades",
-  "vender casa Miami",
-  "familias hispanas Miami",
-  "compradores colombianos Miami",
-  "HOA Florida",
-  "seguros hogar Florida",
-  "crédito hipoteca Miami",
+  // Spanish, Miami area
+  "casas en venta en miami", // 260
+  "casas en venta en homestead", // 260
+  "venta de casas en miami baratas", // 210
+  "apartamentos en venta en miami", // 170 (also 170 from Colombia)
+  "casas en venta en kendall", // 170
+  "casas en venta en hialeah", // 170
+  "venta de casas en miami", // 170
+  "terrenos en venta en miami", // 90
+  "casas en venta en doral", // 70
+  "comprar casa en miami", // 50
+  "pre construcción miami", // 50
+  "realtor miami en español", // 50
+  "casas nuevas en venta en miami", // 40
+  "duplex en venta en miami", // 40
+  "apartamentos en miami", // 110 from Colombia
+  // English, Miami area
+  "homes for sale in miami", // 3,600
+  "coral gables homes for sale", // 1,300
+  "realtor miami", // 880
+  "miami real estate", // 720
+  "townhomes for sale miami", // 590
+  "homes for sale homestead fl", // 480
+  "brickell condos for sale", // 260
+  "homes for sale hialeah", // 260
+  "miami beach condos for sale", // 170
+  "aventura condos for sale", // 140
+  "first time home buyer miami", // 110
+  "new construction homes miami", // 110
+  "orlando homes for sale", // 110
 ]
 
 function pickKeywords(dayOfWeek: number): string[] {
@@ -118,6 +125,17 @@ function pickKeywords(dayOfWeek: number): string[] {
     SEO_KEYWORDS[(start + 1) % SEO_KEYWORDS.length],
     SEO_KEYWORDS[(start + 2) % SEO_KEYWORDS.length],
   ]
+}
+
+/**
+ * Today's measured buyer keywords first, then up to 2 of the research
+ * brief's (AI-picked, unmeasured) keywords that aren't already there.
+ */
+function withBuyerKeywords(dayOfWeek: number, extra?: string[]): string[] {
+  const base = pickKeywords(dayOfWeek)
+  const seen = new Set(base.map((k) => k.toLowerCase()))
+  const add = (extra ?? []).filter((k) => !seen.has(k.toLowerCase())).slice(0, 2)
+  return [...base, ...add]
 }
 
 // ─── Platform-specific prompt guides ─────────────────────────────────────────
@@ -134,7 +152,7 @@ const PLATFORM_GUIDES: Record<string, string> = {
   LINKEDIN:
     "Formato LinkedIn: tono profesional, 200 palabras, incluye insights del mercado, establece autoridad, termina con una pregunta para generar comentarios.",
   TIKTOK:
-    "Formato TikTok: 80-100 palabras, gancho inmediato en las primeras palabras, hashtags cortos al final: #Miami #RealEstate #Invertir #BieneRaices #MiamiRealtor",
+    "Formato TikTok: 80-100 palabras, gancho inmediato en las primeras palabras, hashtags cortos al final: #Miami #RealEstate #Invertir #BienesRaices #MiamiRealtor",
   TWITTER:
     "Formato Twitter/X: máximo 260 caracteres, mensaje impactante y directo, 3 hashtags relevantes.",
   YOUTUBE:
@@ -176,9 +194,7 @@ async function generateContent(
   // The day's plan (audience, format, topic) wins over the random research
   // topic; research still supplies YouTube metadata.
   const theme = plan?.theme ?? research?.trendingTopic ?? DAILY_THEMES[Math.floor(Math.random() * DAILY_THEMES.length)]
-  const keywords = research?.additionalKeywords?.length
-    ? research.additionalKeywords
-    : pickKeywords(dayOfWeek)
+  const keywords = withBuyerKeywords(dayOfWeek, research?.additionalKeywords)
   const platformGuide = (PLATFORM_GUIDES[platform] ?? PLATFORM_GUIDES.FACEBOOK)
     .replace("{HASHTAGS}", (plan?.hashtags ?? ["#MiamiRealEstate", "#BienesRaicesMiami", "#SouthFlorida", "#InvertirEnMiami"]).join(" "))
 
@@ -373,7 +389,7 @@ async function generateAndUploadImage(
 
 export async function generateVideoScript(dayOfWeek: number, research?: ResearchBrief, usedKeywords: string[] = []): Promise<string> {
   const theme = research?.trendingTopic ?? DAILY_THEMES[Math.floor(Math.random() * DAILY_THEMES.length)]
-  const keywords = research?.additionalKeywords?.slice(0, 3) ?? pickKeywords(dayOfWeek)
+  const keywords = withBuyerKeywords(dayOfWeek, research?.additionalKeywords).slice(0, 3)
   const hook = research?.viralHook
 
   const hookLine = hook
@@ -705,7 +721,7 @@ async function generateBlogPostContent(
   research?: ResearchBrief
 ): Promise<BlogPostData | null> {
   const theme = research?.trendingTopic ?? DAILY_THEMES[Math.floor(Math.random() * DAILY_THEMES.length)]
-  const keywords = research?.additionalKeywords ?? pickKeywords(dayOfWeek)
+  const keywords = withBuyerKeywords(dayOfWeek, research?.additionalKeywords)
   const hook = research?.viralHook ?? ""
   const now = new Date()
   const year = now.getFullYear()
