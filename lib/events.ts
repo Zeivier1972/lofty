@@ -24,6 +24,7 @@ export const EVENTS: EventInfo[] = [
     dateLabel: "29 y 30 de enero",
     isoDate: "2027-01-29",
     link: "https://www.eventbrite.com/e/2006927147122?aff=oddtdtcreator",
+    venue: "Hotel Estelar La Fontana, Salón La Fontana (Av. Calle 127 # 15A-10)",
     sheetTab: "Bogota Enero 29 y 30",
     formMatch: /\bevento\b.*bogot[aá].*\benero|\benero.*bogot[aá]/i, // no \b after \"á\" (not a word char)
   },
