@@ -33,6 +33,37 @@ export async function isKnownSocialLead(platform: "Instagram" | "Facebook", user
   return convo?.state === "COMPLETE"
 }
 
+/**
+ * isKnownSocialLead, plus: a lead who came in another way (form, website,
+ * import) and now writes from Instagram/Messenger for the first time. Their
+ * profile's first AND last name must match exactly one contact that has a
+ * phone or email and no id for this platform yet; that contact gets the id,
+ * so they are not asked for details we already have.
+ */
+export async function recognizeSocialLead(platform: "Instagram" | "Facebook", userKey: string, profileName: string | null | undefined): Promise<boolean> {
+  if (await isKnownSocialLead(platform, userKey)) return true
+  const words = (profileName || "").trim().split(/\s+/).filter(Boolean)
+  if (words.length < 2) return false
+  const first = words[0], last = words[words.length - 1]
+  if (/^(facebook|instagram|lead)$/i.test(first) || /^(facebook|instagram|lead)$/i.test(last)) return false
+  const hits = await prisma.contact.findMany({
+    where: {
+      firstName: { startsWith: first, mode: "insensitive" },
+      lastName: { contains: last, mode: "insensitive" },
+      OR: [{ phone: { not: null } }, { email: { not: null } }],
+      ...(platform === "Instagram" ? { instagramIgsid: null } : { facebookPsid: null }),
+    },
+    select: { id: true },
+    take: 2,
+  }).catch(() => [])
+  if (hits.length !== 1) return false
+  await prisma.contact.update({
+    where: { id: hits[0].id },
+    data: platform === "Instagram" ? { instagramIgsid: userKey } : { facebookPsid: userKey },
+  }).catch(() => {})
+  return true
+}
+
 /** Opening DM of the sign-up when someone asked for a keyword topic. */
 export function topicGreeting(label: string): string {
   const topic = label.replace(/\s*\([^)]*\)\s*$/, "")
@@ -146,12 +177,14 @@ export async function handleOtherComment(opts: {
   replyPublic: (msg: string) => Promise<unknown>
   /** Caption of the post the comment is on. */
   postContext?: string
-}): Promise<void> {
+  /** Treat it as a request for info even if the wording doesn't say so (a trigger keyword). */
+  forceInterest?: boolean
+}): Promise<void | { kind: "signup"; label: string; keyword: string }> {
   const text = (opts.text || "").trim()
   if (!text || SKIP.test(text)) return
 
   const day = new Date().toISOString().slice(0, 10)
-  const marker = `cmt-any:${opts.platform}:${opts.userKey}:${day}`
+  const marker = opts.forceInterest ? `cmt-kw:${opts.platform}:${opts.userKey}:${day}` : `cmt-any:${opts.platform}:${opts.userKey}:${day}`
   const seen = await prisma.aINotification.findFirst({ where: { metadata: marker }, select: { id: true } }).catch(() => null)
   if (seen) return
 
@@ -159,7 +192,20 @@ export async function handleOtherComment(opts: {
   const keyword = postKeyword(caption)
   const local = keyword === "CASA" || (!keyword && isLocalTopic(caption))
 
-  const interested = INTEREST.test(text)
+  const interested = !!opts.forceInterest || INTEREST.test(text)
+
+  // Someone asking for info who is not a lead yet: no info until they give
+  // their name, email and phone. The caller starts that sign-up and the
+  // matching page goes out at the end.
+  if (interested && !(await isKnownSocialLead(opts.platform, opts.userKey))) {
+    const project = detectProject(caption) ? caption : detectProject(text) ? text : null
+    for (const source of [project, keyword, local ? "CASA" : "INVERTIR"]) {
+      if (!source) continue
+      const t = await keywordTopic(source)
+      if (t) return { kind: "signup", label: t.label, keyword: t.keyword }
+    }
+  }
+
   let sent = false
   if (interested) {
     const cfg = await prisma.aIConfig.findFirst({ select: { calendlyUrl: true } }).catch(() => null)
@@ -184,4 +230,35 @@ export async function handleOtherComment(opts: {
       metadata: marker,
     },
   }).catch(() => {})
+}
+
+/**
+ * An existing lead commented a campaign / trigger keyword: no sign-up (we
+ * have their details). The keyword's guide or brochure if it has one,
+ * otherwise the info message that fits the post.
+ */
+export async function answerKnownLeadKeyword(opts: {
+  platform: "Instagram" | "Facebook"
+  userKey: string
+  who: string
+  text: string
+  guide: { title: string; url: string } | null
+  sendPrivate: (msg: string) => Promise<boolean>
+  replyPublic: (msg: string) => Promise<unknown>
+  postContext?: string
+}): Promise<void> {
+  if (opts.guide) {
+    const sent = await opts.sendPrivate(`📚 Aquí está "${opts.guide.title}":\n${opts.guide.url}\n\n¿Tienes alguna pregunta? Escríbeme por aquí 😊`).catch(() => false)
+    if (sent) Promise.resolve(opts.replyPublic("¡Listo! Te envié la información por mensaje privado 📩")).catch(() => {})
+    await prisma.aINotification.create({
+      data: {
+        type: opts.platform === "Instagram" ? "INSTAGRAM_REPLY" : "FACEBOOK_REPLY",
+        title: `💬 ${opts.who} comentó "${opts.text.slice(0, 30)}" (${opts.platform})`,
+        body: sent ? `Ya es lead: le enviamos "${opts.guide.title}" por mensaje privado.` : `Ya es lead, pero el mensaje privado no salió — respóndele desde ${opts.platform}.`,
+        priority: "HIGH",
+      },
+    }).catch(() => {})
+    return
+  }
+  await handleOtherComment({ ...opts, forceInterest: true })
 }

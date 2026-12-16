@@ -20,7 +20,7 @@ import {
 } from "@/lib/facebook"
 import { ingestLead, enrollContactInPlanByName } from "@/lib/lead-ingest"
 import { detectProject, projectReply, type Project } from "@/lib/projects"
-import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
+import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, recognizeSocialLead, keywordTopic, topicGreeting, answerKnownLeadKeyword } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
 import { getFacebookPostMessage, getFormName, getLeadAdInfo, describeLeadAd } from "@/lib/facebook"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
@@ -331,9 +331,11 @@ export async function POST(req: Request) {
         const matchesGeneral = generalKeywords.some(k => t.includes(normFb(k)))
 
         if (!topic && !matchedCampaign && !matchesGeneral) {
-          // No keyword: Sofía still answers (question → DM, praise → thanks).
+          // No keyword: Sofía still answers (praise → thanks; a question from
+          // an existing lead → the info by DM; a question from anyone else →
+          // the sign-up below, info at the end).
           if (!pausedCommenter) {
-            await handleOtherComment({
+            const r = await handleOtherComment({
               platform: "Facebook",
               userKey: commenterId,
               who: val.from?.name || "Alguien",
@@ -341,9 +343,10 @@ export async function POST(req: Request) {
               sendPrivate: msg => privateReplyToComment(commentId, msg),
               replyPublic: msg => postPublicCommentReply(commentId, msg),
               postContext: await postContextFor(val.post_id, () => getFacebookPostMessage(val.post_id)),
-            }).catch(e => console.error("[FB bot] other-comment reply failed:", e))
+            }).catch(e => { console.error("[FB bot] other-comment reply failed:", e); return undefined })
+            if (r && r.kind === "signup") topic = r
           }
-          continue
+          if (!topic) continue
         }
 
         // Build topic-specific greeting: prefer campaign greeting, then magnet title, then generic
@@ -412,6 +415,28 @@ export async function POST(req: Request) {
               ? "¡Hola! Ya tenemos tu información 😊 Si tienes preguntas, escríbeme aquí por DM y con gusto te ayudo."
               : "¡Hola! Ya te escribí por mensaje privado 📩 Revisa tu bandeja de mensajes para continuar."
             await privateReplyToComment(commentId, nudge)
+            continue
+          }
+
+          // An existing lead who commented a campaign/trigger keyword: we already
+          // have their details, so send the info instead of the sign-up.
+          if (!topic && await recognizeSocialLead("Facebook", commenterId, val.from?.name)) {
+            const magnet = leadKeyword ? await prisma.leadMagnet.findUnique({ where: { keyword: leadKeyword } }).catch(() => null) : null
+            const guide = magnet?.guideUrl
+              ? { title: magnet.title, url: magnet.guideUrl }
+              : matchedCampaign?.pdfUrl
+                ? { title: matchedCampaign.pdfName || "Documento exclusivo", url: `${process.env.NEXT_PUBLIC_APP_URL || ""}/brochure/${matchedCampaign.keyword}` }
+                : null
+            await answerKnownLeadKeyword({
+              platform: "Facebook",
+              userKey: commenterId,
+              who: val.from?.name || "Alguien",
+              text: commentText,
+              guide,
+              sendPrivate: msg => privateReplyToComment(commentId, msg),
+              replyPublic: msg => postPublicCommentReply(commentId, msg),
+              postContext: await postContextFor(val.post_id, () => getFacebookPostMessage(val.post_id)),
+            }).catch(e => console.error("[FB bot] known-lead keyword reply failed:", e))
             continue
           }
 
@@ -840,13 +865,20 @@ export async function POST(req: Request) {
         const formFollowup = isFormFollowup(text)
 
         const dmTopic = project && !knownLead ? await keywordTopic(text) : null
-        if (botOn && !convo && !formFollowup && (dmTopic || (!project && (matchedCampaign || matchesGeneral)))) {
-          const fbProfile = await getFacebookUserProfile(psid).catch(() => null)
+        // Anyone who is not a lead yet (plain DM or keyword) is asked
+        // name → email → phone first. Existing leads are answered below
+        // (keyword → its PDF, anything else → Sofía), never re-asked.
+        const plainDmCheck = botOn && !convo && !formFollowup && !dmTopic && !isOptOut(text)
+        const fbProfile = plainDmCheck ? await getFacebookUserProfile(psid).catch(() => null) : null
+        const notALead = plainDmCheck
+          && !(await recognizeSocialLead("Facebook", psid, fbProfile ? `${fbProfile.firstName} ${fbProfile.lastName}` : null))
+        if (botOn && !convo && !formFollowup && (dmTopic || notALead)) {
+          const profileForName = fbProfile || await getFacebookUserProfile(psid).catch(() => null)
           const g = greetingFor(
             (dmTopic ? topicGreeting(dmTopic.label) : null)
               || matchedCampaign?.greeting
               || `¡Hola! 🏠 Quiero enviarte más información. Solo necesito un par de datos rápidos. ¿Cuál es tu nombre?`,
-            usableName([fbProfile?.firstName, fbProfile?.lastName].filter(Boolean).join(" ")),
+            usableName([profileForName?.firstName, profileForName?.lastName].filter(Boolean).join(" ")),
           )
           const greeting = g.greeting
           await prisma.facebookBotConversation.create({
@@ -965,9 +997,16 @@ export async function POST(req: Request) {
         // got total silence from Sofía, which is most organic replies. Facebook's
         // 24h messaging window is open (they just wrote to us), so a free-form reply
         // is allowed here.
+        // An existing lead who wrote a keyword gets that keyword's guide/PDF.
+        const keywordKw = botOn && !project && !formFollowup && !isOptOut(text) && (matchedCampaign || matchesGeneral)
+          ? matchedCampaign?.keyword || await matchTriggerKeyword(text)
+          : null
+        const keywordPdfSent = keywordKw ? await deliverKeywordPdfDM(psid, keywordKw) : false
         if (!botOn) {
           // Bot switched off: the message is in the Inbox and Catherine has been
           // notified above; nobody answers automatically.
+        } else if (keywordPdfSent) {
+          // Guide sent above.
         } else if (isOptOut(text)) {
           await sendFacebookMessage(psid, "Entendido, no te enviaremos más mensajes. ¡Que tengas un buen día! 👋").catch(() => {})
         } else if (project && !formFollowup) {
