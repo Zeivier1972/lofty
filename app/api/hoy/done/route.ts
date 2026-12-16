@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { auth } from "@/lib/auth"
 import { clearBellFor } from "@/lib/hoy"
+import { handleShowingDone } from "@/lib/lead-flow"
 import { logMyCall, closeDueCallTasks, CALL_OUTCOMES, type CallOutcome } from "@/lib/my-call"
 
 // "Listo" on a Hoy row. Records that Catherine handled this person (the
@@ -37,8 +38,17 @@ export async function POST(req: Request) {
     await prisma.transactionMilestone.update({ where: { id: milestoneId }, data: { status: "COMPLETED", completedDate: new Date() } })
     return NextResponse.json({ ok: true })
   }
-  // Appointments have no "completed" state; they drop off Hoy on their own
-  // an hour after they start, so "Listo" on one only hides it client-side.
+  // "Listo" on an appointment that has started = it happened. Mark it
+  // completed; a property visit moves the deal to Showing.
+  if (appointmentId) {
+    const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { startTime: true, type: true, contactId: true, status: true } })
+    if (appt && appt.startTime <= new Date() && appt.status !== "CANCELLED") {
+      await prisma.appointment.update({ where: { id: appointmentId }, data: { status: "COMPLETED" } })
+      if (appt.type === "SHOWING" && appt.contactId) {
+        await handleShowingDone(appt.contactId).catch(e => console.error("[hoy] showing move failed:", e))
+      }
+    }
+  }
 
   if (contactId) {
     await prisma.activity.create({

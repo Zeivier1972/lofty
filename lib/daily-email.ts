@@ -1,6 +1,6 @@
 import type { CheckResult } from "@/lib/health-checks"
 
-export interface MorningCounts { deadline: number; new: number; replied: number; hot: number; task: number; appt: number; uncalled: number }
+export interface MorningCounts { deadline: number; new: number; replied: number; hot: number; task: number; appt: number; uncalled: number; stale: number }
 
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -19,8 +19,9 @@ export function buildReportEmail(checks: CheckResult[], runAt: string, hoyUrl: s
     ...(counts.appt ? [plural(counts.appt, "cita hoy", "citas hoy")] : []),
     ...(counts.hot ? [plural(counts.hot, "lead caliente", "leads calientes")] : []),
     ...(counts.uncalled ? [plural(counts.uncalled, "lead que nunca has llamado", "leads que nunca has llamado")] : []),
+    ...(counts.stale ? [plural(counts.stale, "negocio estancado", "negocios estancados")] : []),
   ] : []
-  const total = counts ? counts.deadline + counts.new + counts.replied + counts.hot + counts.task + counts.appt + (counts.uncalled || 0) : 0
+  const total = counts ? counts.deadline + counts.new + counts.replied + counts.hot + counts.task + counts.appt + (counts.uncalled || 0) + (counts.stale || 0) : 0
   const headline = counts
     ? (total > 0 ? `${total} ${total === 1 ? "persona" : "personas"} para contactar hoy` : "Hoy estás al día")
     : "Tu resumen de hoy"

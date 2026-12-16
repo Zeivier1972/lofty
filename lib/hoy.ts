@@ -9,7 +9,7 @@ import { computeBuyerIntent } from "@/lib/buyer-intent"
 // boosted by how far along the deal is and whether they can buy (pre-approved
 // or cash). Each row says why it is where it is.
 
-export type HoyKind = "deadline" | "new" | "replied" | "hot" | "task" | "appt" | "uncalled"
+export type HoyKind = "deadline" | "new" | "replied" | "hot" | "task" | "appt" | "uncalled" | "stale"
 
 export interface HoyItem {
   key: string
@@ -124,7 +124,66 @@ function apptRank(start: Date, now: Date): { priority: number; why: string } {
 // How far along the deal is. A client in Showing or Under Contract is worth
 // more of today's time than someone just browsing.
 const STAGE_BONUS: Record<string, number> = {
-  "Under Contract": 140, "Showing": 120, "Appointment Set": 110, "Hot": 80, "Warm": 40,
+  "Under Contract": 140, "Offer": 130, "Showing": 120, "Appointment Set": 110, "Pre approval": 90, "Hot": 80, "Warm": 40,
+}
+
+// Deals that stopped moving. Days a deal may sit in a stage without Catherine
+// reaching out before it shows up on Hoy, and the next step to suggest.
+// Under Contract is covered by the contract dates above.
+export const STALE_RULES: Record<string, { days: number; next: string }> = {
+  "Offer": { days: 3, next: "revisa cómo va la oferta" },
+  "Appointment Set": { days: 3, next: "confirma la cita o agenda la próxima" },
+  "Showing": { days: 5, next: "pregúntale qué casa le gustó y si quiere hacer una oferta" },
+  "Hot": { days: 5, next: "llámale para agendar visitas" },
+  "Pre approval": { days: 7, next: "agenda visitas mientras la aprobación está vigente" },
+  "Warm": { days: 14, next: "un mensaje corto para que no se enfríe" },
+}
+
+/** Deals stuck in a stage with no touch from Catherine for longer than STALE_RULES allows. */
+export async function getStaleDeals(now = new Date()): Promise<{ contactId: string; stage: string; days: number; quietDays: number | null; next: string }[]> {
+  const minDays = Math.min(...Object.values(STALE_RULES).map(r => r.days))
+  const leads = await prisma.pipelineLead.findMany({
+    where: {
+      stage: { name: { in: Object.keys(STALE_RULES) } },
+      enteredAt: { lt: new Date(now.getTime() - minDays * 86400000) },
+      contact: {
+        isArchived: false,
+        appointments: { none: { startTime: { gte: now }, status: { in: ["SCHEDULED", "CONFIRMED"] } } },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 300,
+    select: { contactId: true, enteredAt: true, stage: { select: { name: true } } },
+  })
+  const byContact = new Map<string, { stage: string; enteredAt: Date }>()
+  for (const l of leads) if (!byContact.has(l.contactId)) byContact.set(l.contactId, { stage: l.stage.name, enteredAt: l.enteredAt })
+  const ids = Array.from(byContact.keys())
+  if (!ids.length) return []
+  // Moves logged before enteredAt was kept up to date still date the stage.
+  const [touches, moves] = await Promise.all([
+    prisma.activity.findMany({ where: { contactId: { in: ids }, ...HUMAN_TOUCH }, orderBy: { createdAt: "desc" }, select: { contactId: true, createdAt: true } }),
+    prisma.activity.findMany({ where: { contactId: { in: ids }, type: "PIPELINE_MOVED" }, orderBy: { createdAt: "desc" }, select: { contactId: true, createdAt: true } }),
+  ])
+  const last = (rows: { contactId: string | null; createdAt: Date }[]) => {
+    const m = new Map<string, Date>()
+    for (const r of rows) if (r.contactId && !m.has(r.contactId)) m.set(r.contactId, r.createdAt)
+    return m
+  }
+  const lastTouch = last(touches)
+  const lastMove = last(moves)
+  const out: { contactId: string; stage: string; days: number; quietDays: number | null; next: string }[] = []
+  for (const [contactId, { stage, enteredAt }] of Array.from(byContact.entries())) {
+    const rule = STALE_RULES[stage]
+    const movedAt = lastMove.get(contactId)
+    const since = movedAt && movedAt > enteredAt ? movedAt : enteredAt
+    const days = Math.floor((now.getTime() - since.getTime()) / 86400000)
+    if (days < rule.days) continue
+    const touch = lastTouch.get(contactId)
+    const quietDays = touch ? Math.floor((now.getTime() - touch.getTime()) / 86400000) : null
+    if (quietDays !== null && quietDays < rule.days) continue
+    out.push({ contactId, stage, days, quietDays, next: rule.next })
+  }
+  return out
 }
 
 export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
@@ -345,6 +404,34 @@ export async function getHoyItems(userId?: string): Promise<HoyItem[]> {
     })
   }
 
+  // 3c — deals that stopped moving: in a late stage too long, and Catherine
+  // hasn't reached out in that time. Each says what the next step is.
+  const stale = await getStaleDeals(now).catch(e => { console.warn("[hoy] stale skip:", e?.message); return [] })
+  const staleIds = stale.map(s => s.contactId).filter(id => !seen.has(id))
+  if (staleIds.length) {
+    const [contacts, handled] = await Promise.all([
+      prisma.contact.findMany({ where: { id: { in: staleIds } }, select: contactSelect }),
+      recentlyHandled(staleIds, now),
+    ])
+    const byId = new Map(contacts.map(c => [c.id, c]))
+    stale
+      .filter(s => byId.has(s.contactId) && !handled.has(s.contactId) && !seen.has(s.contactId))
+      .sort((a, b) => (b.days - STALE_RULES[b.stage].days) - (a.days - STALE_RULES[a.stage].days))
+      .slice(0, 10)
+      .forEach(s => {
+        const c = byId.get(s.contactId)!
+        seen.add(c.id)
+        const over = s.days - STALE_RULES[s.stage].days
+        items.push({
+          key: `stale-${c.id}`, kind: "stale", contactId: c.id, name: name(c), phone: c.phone, email: c.email,
+          doNotText: c.doNotText, at: new Date(now.getTime() - s.days * 86400000).toISOString(),
+          reason: `Lleva ${s.days} días en ${s.stage}${s.quietDays === null ? " y nunca le has contactado tú" : ` y no le contactas hace ${s.quietDays} días`} — ${s.next}.`,
+          priority: 560 + Math.min(over * 6, 90),
+          why: "Negocio estancado — se puede perder",
+        })
+      })
+  }
+
   // 4 — today's tasks (calls first) and appointments
   const sortedTasks = [...tasks].sort((a, b) => Number(b.type === "CALL") - Number(a.type === "CALL"))
   for (const t of sortedTasks) {
@@ -390,6 +477,11 @@ async function rank(items: HoyItem[], intentById: Map<string, { reasons: string[
         select: { contactId: true, stage: { select: { name: true } } },
       }).catch(() => [])
     : []
+  // Lender-confirmed pre-approvals count as "can buy" too.
+  const approved = ids.length
+    ? await prisma.note.findMany({ where: { contactId: { in: ids }, content: { startsWith: "Pre-aprobado: sí" } }, select: { contactId: true } }).catch(() => [])
+    : []
+  const approvedIds = new Set(approved.map(a => a.contactId))
   const stageOf = new Map<string, string>()
   for (const l of leads) if (!stageOf.has(l.contactId)) stageOf.set(l.contactId, l.stage.name)
 
@@ -401,7 +493,7 @@ async function rank(items: HoyItem[], intentById: Map<string, { reasons: string[
     // choosing between people.
     if (i.kind === "deadline" || i.kind === "appt") continue
     const bonus = (stage && STAGE_BONUS[stage]) || 0
-    const canBuy = intentById.get(i.contactId)?.reasons.some(r => /pre-aprobado|contado/.test(r)) || false
+    const canBuy = approvedIds.has(i.contactId) || intentById.get(i.contactId)?.reasons.some(r => /pre-aprobado|contado/.test(r)) || false
     i.priority += bonus + (canBuy ? 60 : 0)
     if (bonus >= 110) i.why = `${i.why} · ya está en ${stage}`
     else if (canBuy) i.why = `${i.why} · pre-aprobado o de contado`

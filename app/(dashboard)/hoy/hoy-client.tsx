@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature, PhoneOff } from "lucide-react"
+import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature, PhoneOff, Hourglass } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import type { HoyItem, HoyKind } from "@/lib/hoy"
@@ -16,8 +16,9 @@ const KINDS: Record<HoyKind, { label: string; icon: React.ElementType; tone: str
   hot: { label: "Caliente", icon: Flame, tone: "text-red-700 bg-red-50" },
   task: { label: "Tarea", icon: ListChecks, tone: "text-amber-700 bg-amber-50" },
   uncalled: { label: "Nunca llamado", icon: PhoneOff, tone: "text-slate-700 bg-slate-100" },
+  stale: { label: "Estancado", icon: Hourglass, tone: "text-orange-700 bg-orange-50" },
 }
-const KIND_ORDER: HoyKind[] = ["deadline", "appt", "replied", "new", "hot", "task", "uncalled"]
+const KIND_ORDER: HoyKind[] = ["deadline", "appt", "replied", "new", "hot", "stale", "task", "uncalled"]
 
 function WhatsAppIcon({ className }: { className?: string }) {
   return (
@@ -64,7 +65,7 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
 
   // Calls can carry an outcome (runs the same follow-up as a logged call);
   // the other kinds are simply marked done.
-  const wantsOutcome = (i: HoyItem) => !!i.contactId && (i.kind === "new" || i.kind === "hot" || i.kind === "uncalled" || (i.kind === "task" && /llamada/i.test(i.reason)))
+  const wantsOutcome = (i: HoyItem) => !!i.contactId && (i.kind === "new" || i.kind === "hot" || i.kind === "uncalled" || i.kind === "stale" || (i.kind === "task" && /llamada/i.test(i.reason)))
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-5 md:py-8">

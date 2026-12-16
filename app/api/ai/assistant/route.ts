@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { handleAppointmentBooked } from "@/lib/lead-flow"
 import { prisma } from "@/lib/prisma"
 import { buildProjectContext, buildMarketInsightsContext, buildStrMarketContext } from "@/lib/preconstruction-context"
 import Anthropic from "@anthropic-ai/sdk"
@@ -616,6 +617,10 @@ async function executeTool(name: string, input: Record<string, unknown>, ctx: { 
             userId: ctx.userId,
           },
         })
+        if (appt.contactId) {
+          await handleAppointmentBooked(appt.contactId, { stopSequences: false })
+            .catch(e => console.error("[assistant] stage move failed:", e))
+        }
         return JSON.stringify({ success: true, appointmentId: appt.id, startTime: appt.startTime })
       }
 

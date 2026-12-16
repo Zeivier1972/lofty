@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     if (existing) {
       lead = await prisma.pipelineLead.update({
         where: { id: existing.id },
-        data: { stageId },
+        data: existing.stageId === stageId ? { stageId } : { stageId, enteredAt: new Date() },
         include: { stage: true },
       })
     } else {

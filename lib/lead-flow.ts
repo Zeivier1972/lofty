@@ -15,7 +15,7 @@ import { sendEmail } from "@/lib/email"
 
 const CONTACTED_STAGES = ["Contacted 1", "Contacted 2", "Contacted 3", "Contacted 4"]
 // Leads already past the calling flow: a call outcome never moves them.
-const PAST_CALLING_STAGES = ["Drip Campaign", "Warm", "Hot", "Appointment Set", "Showing", "Under Contract", "Closed"]
+const PAST_CALLING_STAGES = ["Drip Campaign", "Warm", "Hot", "Pre approval", "Appointment Set", "Showing", "Offer", "Under Contract", "Pending", "Closed"]
 // Warm or further along: answering the phone never moves them back to Warm.
 const WARM_OR_LATER = PAST_CALLING_STAGES.filter(s => s !== "Drip Campaign")
 
@@ -77,7 +77,8 @@ async function moveToStage(contactId: string, stageId: string, stageName: string
     orderBy: { updatedAt: "desc" },
   })
   if (existing) {
-    await prisma.pipelineLead.update({ where: { id: existing.id }, data: { stageId } })
+    if (existing.stageId === stageId) return
+    await prisma.pipelineLead.update({ where: { id: existing.id }, data: { stageId, enteredAt: new Date() } })
   } else {
     await prisma.pipelineLead.create({ data: { contactId, stageId } })
   }
@@ -424,19 +425,22 @@ export async function handleLeadEngaged(contactId: string, channel: string, mess
 }
 
 /** Stages at or past a booked appointment — a booking never moves a lead back. */
-const AT_OR_PAST_APPOINTMENT = ["Appointment Set", "Showing", "Pending", "Pre approval", "Won", "Closed"]
+const AT_OR_PAST_APPOINTMENT = ["Appointment Set", "Showing", "Offer", "Under Contract", "Pending", "Won", "Closed"]
 
 /**
  * A lead booked a call/appointment: the sales sequences have done their job.
  * Stop everything still asking them to book (drips, Sofía's retry calls) and
  * move them to Appointment Set, so nobody gets "¿agendamos?" after agendar.
  */
-export async function handleAppointmentBooked(contactId: string) {
-  const [calls, paused] = await Promise.all([
-    prisma.scheduledCall.updateMany({ where: { contactId, status: "PENDING" }, data: { status: "CANCELLED" } }),
-    // Before the move, so plans the Appointment Set stage enrolls stay active.
-    prisma.smartPlanEnrollment.updateMany({ where: { contactId, status: "ACTIVE" }, data: { status: "PAUSED" } }),
-  ])
+export async function handleAppointmentBooked(contactId: string, opts: { stopSequences?: boolean } = {}) {
+  const stop = opts.stopSequences !== false
+  const [calls, paused] = stop
+    ? await Promise.all([
+        prisma.scheduledCall.updateMany({ where: { contactId, status: "PENDING" }, data: { status: "CANCELLED" } }),
+        // Before the move, so plans the Appointment Set stage enrolls stay active.
+        prisma.smartPlanEnrollment.updateMany({ where: { contactId, status: "ACTIVE" }, data: { status: "PAUSED" } }),
+      ])
+    : [{ count: 0 }, { count: 0 }]
 
   const current = await getCurrentStage(contactId)
   if (!AT_OR_PAST_APPOINTMENT.includes(current?.name ?? "")) {
@@ -504,4 +508,52 @@ export async function markHot(contactId: string): Promise<boolean> {
   if (!hot) return false
   await moveToStage(contactId, hot.id, "Hot")
   return true
+}
+
+/** Stages at or past a showing: a finished showing never moves these back. */
+const AT_OR_PAST_SHOWING = ["Showing", "Offer", "Under Contract", "Pending", "Won", "Closed"]
+
+/** A showing (property visit) took place: move the deal to Showing. */
+export async function handleShowingDone(contactId: string): Promise<boolean> {
+  const current = await getCurrentStage(contactId)
+  if (AT_OR_PAST_SHOWING.includes(current?.name ?? "")) return false
+  const pipeline = await getPipeline()
+  const stage = pipeline?.stages.find(s => s.name === "Showing")
+  if (!stage) return false
+  await moveToStage(contactId, stage.id, "Showing")
+  return true
+}
+
+/**
+ * The lender marked the client pre-approved. Before, this only wrote a note
+ * nobody read. Now: a note the buyer-intent score reads ("Pre-aprobado: sí"),
+ * a "Pre-aprobado" tag, a move to Hot from early stages, an alert and a task
+ * for Catherine to book showings while the approval is fresh.
+ */
+export async function handlePreApproved(contactId: string, lenderName: string): Promise<void> {
+  const already = await prisma.note.findFirst({
+    where: { contactId, content: { startsWith: "Pre-aprobado: sí" } },
+    select: { id: true },
+  })
+  if (already) return
+  const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { firstName: true, lastName: true } })
+  if (!contact) return
+  const name = `${contact.firstName} ${contact.lastName || ""}`.trim()
+
+  await prisma.note.create({ data: { contactId, content: `Pre-aprobado: sí — confirmado por ${lenderName} (prestamista).` } })
+  const tag = await prisma.tag.upsert({ where: { name: "Pre-aprobado" }, update: {}, create: { name: "Pre-aprobado" } })
+  await prisma.contactTag.upsert({
+    where: { contactId_tagId: { contactId, tagId: tag.id } },
+    update: {},
+    create: { contactId, tagId: tag.id },
+  })
+  await markHot(contactId).catch(() => false)
+  await prisma.aINotification.create({
+    data: {
+      type: "HOT_ALERT", priority: "HIGH", contactId,
+      title: `✅ ${name} está pre-aprobado(a)`,
+      body: `${lenderName} confirmó la pre-aprobación. Llámale hoy para agendar visitas.`,
+    },
+  }).catch(() => {})
+  await createCatherineTask(contactId, `Pre-aprobado: agenda visitas con ${name}`, `${lenderName} confirmó la pre-aprobación. Es el mejor momento para mostrarle casas.`)
 }
