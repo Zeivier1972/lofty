@@ -10,7 +10,7 @@ import {
   extractEmail, extractPhone, isOptOut, getInstagramUserProfile, logInstagramMessage,
 } from "@/lib/instagram"
 import { detectProject, projectReply } from "@/lib/projects"
-import { handleCommentKeyword, handleOtherComment, postContextFor } from "@/lib/comment-keywords"
+import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
 import { getInstagramMediaCaption } from "@/lib/instagram"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
@@ -110,7 +110,13 @@ export async function POST(req: Request) {
     const matchesKeyword = (text: string) =>
       triggerKws.some(k => normalize(text).includes(normalize(k))) || !!findCampaign(text)
 
-    const buildGreeting = async (commentText: string): Promise<{ greeting: string; campaignKeyword: string | null }> => {
+    const buildGreeting = async (
+      commentText: string,
+      topic?: { label: string; keyword: string } | null,
+    ): Promise<{ greeting: string; campaignKeyword: string | null }> => {
+      // Auto-Pilot keyword (PARKSIDE, DOMUS, CASA…) from someone who is not a
+      // lead yet: name → email → phone first, the link once that is done.
+      if (topic) return { greeting: topicGreeting(topic.label), campaignKeyword: topic.keyword }
       const campaign = findCampaign(commentText)
       const leadKeyword = await detectKeyword(commentText).catch(() => null)
 
@@ -149,19 +155,26 @@ export async function POST(req: Request) {
         // every post) matched the keywords and made the bot DM itself.
         if (igUserId === entry.id || igUserId === process.env.INSTAGRAM_ACCOUNT_ID) continue
 
-        // Auto-Pilot keywords ("Comenta DOMUS / CASA") get their link right away,
-        // without the name/email sign-up. Skipped if Catherine paused Sofía for them.
+        // Auto-Pilot keywords ("Comenta DOMUS / CASA"): someone who is already a
+        // lead gets the link right away; anyone else goes through the sign-up
+        // below (name → email → phone) and gets the link at the end.
+        // Skipped if Catherine paused Sofía for them.
         const pausedCommenter = await prisma.contact.findFirst({ where: { instagramIgsid: igUserId, sofiaPausedAt: { not: null } }, select: { id: true } })
-        if (!pausedCommenter && await handleCommentKeyword({
-          platform: "Instagram",
-          userKey: igUserId,
-          who: igUsername ? `@${igUsername}` : "Alguien",
-          text: commentText,
-          sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
-          replyPublic: msg => publicReplyToComment(commentId, msg),
-        })) continue
+        let topic: { label: string; keyword: string } | null = null
+        if (!pausedCommenter) {
+          const kw = await handleCommentKeyword({
+            platform: "Instagram",
+            userKey: igUserId,
+            who: igUsername ? `@${igUsername}` : "Alguien",
+            text: commentText,
+            sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
+            replyPublic: msg => publicReplyToComment(commentId, msg),
+          })
+          if (kw && kw.kind === "sent") continue
+          if (kw && kw.kind === "signup") topic = kw
+        }
 
-        if (!matchesKeyword(commentText)) {
+        if (!topic && !matchesKeyword(commentText)) {
           // No keyword: Sofía still answers (question → DM, praise → thanks).
           if (!pausedCommenter) {
             await handleOtherComment({
@@ -181,6 +194,11 @@ export async function POST(req: Request) {
 
         if (existing) {
           if (existing.state === "OPTED_OUT") continue
+          // Mid sign-up and now asking for a keyword topic: that is what they
+          // get once they finish.
+          if (topic && existing.state.startsWith("ASKED_") && existing.campaignKeyword !== topic.keyword) {
+            await prisma.instagramConversation.update({ where: { igUserId }, data: { campaignKeyword: topic.keyword } }).catch(() => {})
+          }
 
           // A conversation still at ASKED_NAME with no name captured means the
           // greeting was never answered — and for everyone who commented during
@@ -192,7 +210,7 @@ export async function POST(req: Request) {
           // comments several times in one sitting is not messaged every time.
           const quietMs = Date.now() - new Date(existing.updatedAt).getTime()
           if (existing.state === "ASKED_NAME" && !existing.firstName && quietMs > RESEND_GREETING_AFTER_MS) {
-            const { greeting: retryGreeting } = await buildGreeting(commentText)
+            const { greeting: retryGreeting } = await buildGreeting(commentText, topic)
             if (await sendCommentGreeting(commentId, igUserId, retryGreeting)) {
               // Touching the row restarts the quiet window above.
               await prisma.instagramConversation
@@ -210,7 +228,7 @@ export async function POST(req: Request) {
           continue
         }
 
-        const built = await buildGreeting(commentText)
+        const built = await buildGreeting(commentText, topic)
         const campaignKeyword = built.campaignKeyword
         // Their profile usually already has their name: don't ask for it.
         const profileName = usableName((await getInstagramUserProfile(igUserId).catch(() => null))?.name)
@@ -290,22 +308,33 @@ export async function POST(req: Request) {
 
         let convo = await prisma.instagramConversation.findUnique({ where: { igUserId } })
 
-        // A DM that names one of our projects ("me interesa House of Wellness")
-        // gets that project's page right away — not the sign-up questions about
-        // something they already told us. Mid sign-up, the questionnaire is
-        // dropped; once COMPLETE, it replaces the generic AI answer.
+        // A DM that names one of our projects ("me interesa House of Wellness").
+        // Existing leads get the project's page right away. Anyone else gives
+        // name → email → phone first and gets the page at the end; mid sign-up,
+        // the project becomes what they receive and the pending question is
+        // asked again.
         const project = detectProject(text)
-        if (project && convo && convo.state !== "OPTED_OUT") {
-          if (convo.state.startsWith("ASKED_")) {
-            await prisma.instagramConversation.delete({ where: { igUserId } }).catch(() => {})
-          }
+        const known = project ? await isKnownSocialLead("Instagram", igUserId) : false
+        if (project && convo && convo.state !== "OPTED_OUT" && (known || convo.state === "COMPLETE")) {
           const contact = convo.contactId
             ? await prisma.contact.findUnique({ where: { id: convo.contactId }, select: { id: true, firstName: true, lastName: true } })
             : await prisma.contact.findFirst({ where: { instagramIgsid: igUserId }, select: { id: true, firstName: true, lastName: true } })
           await answerProjectDM(igUserId, project, contact, convo.firstName)
           continue
         }
-        if (project && !convo) {
+        if (project && convo && convo.state.startsWith("ASKED_")) {
+          const t = await keywordTopic(text)
+          if (t) await prisma.instagramConversation.update({ where: { igUserId }, data: { campaignKeyword: t.keyword } }).catch(() => {})
+          const first = convo.firstName?.split(" ")[0] || ""
+          const question = convo.state === "ASKED_NAME"
+            ? "¿Cuál es tu nombre completo?"
+            : convo.state === "ASKED_EMAIL"
+              ? config.msgAskEmail.replace("{name}", first)
+              : config.msgAskPhone.replace("{name}", first)
+          await sendInstagramDM(igUserId, `¡Claro! Te envío la información de ${project.name} en cuanto termines este paso 😊\n\n${question}`)
+          continue
+        }
+        if (project && !convo && known) {
           const contact = await prisma.contact.findFirst({ where: { instagramIgsid: igUserId }, select: { id: true, firstName: true, lastName: true } })
           await answerProjectDM(igUserId, project, contact, null)
           continue
@@ -351,8 +380,9 @@ export async function POST(req: Request) {
 
         // No conversation — only start one if they used a keyword
         if (!convo) {
-          if (!matchesKeyword(text)) continue
-          const built = await buildGreeting(text)
+          const dmTopic = project ? await keywordTopic(text) : null
+          if (!dmTopic && !matchesKeyword(text)) continue
+          const built = await buildGreeting(text, dmTopic)
           const campaignKeyword = built.campaignKeyword
           const profile = await getInstagramUserProfile(igUserId).catch(() => null)
           const g = greetingFor(built.greeting, usableName(profile?.name))
@@ -487,9 +517,11 @@ export async function POST(req: Request) {
             skipWelcome: true,
           })
 
+          // Link the Instagram identity so the thread shows in Mensajes and
+          // the person is recognized as a lead next time they comment.
           await prisma.contact.update({
             where: { id: contactId },
-            data: { socialInstagram: convo.igUsername || undefined },
+            data: { socialInstagram: convo.igUsername || undefined, instagramIgsid: igUserId },
           }).catch(() => {})
 
           await prisma.activity.create({
@@ -512,8 +544,12 @@ export async function POST(req: Request) {
             .replace("{website}", config.websiteUrl || "")
           await sendInstagramDM(igUserId, thankYou)
 
-          // Deliver guide/PDF
-          if (convo.campaignKeyword) {
+          // Deliver what they asked for: an Auto-Pilot topic (PARKSIDE, CASA…)
+          // gets its page; otherwise the guide/PDF of the campaign.
+          const topicReply = convo.campaignKeyword ? await keywordTopic(convo.campaignKeyword) : null
+          if (topicReply) {
+            await sendInstagramDM(igUserId, topicReply.message)
+          } else if (convo.campaignKeyword) {
             const leadKw = await detectKeyword(convo.campaignKeyword).catch(() => null)
 
             if (leadKw) {

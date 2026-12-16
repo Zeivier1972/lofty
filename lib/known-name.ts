@@ -9,6 +9,10 @@ export function usableName(raw: string | null | undefined): string | null {
   const name = (raw || "").replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s'.-]/g, " ").replace(/\s+/g, " ").trim()
   if (name.length < 2 || name.length > 50) return null
   if (!/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s'.-]*$/.test(name)) return null
+  // Our own fallbacks when the platform gives no name ("Facebook Lead"):
+  // greeting "¡Hola Facebook!" and skipping the name question saved the
+  // lead as "Facebook Lead".
+  if (/^(facebook|instagram|messenger|lead|usuario|user)(\s+(lead|user))?$/i.test(name)) return null
   return name.split(" ").slice(0, 3).join(" ")
 }
 

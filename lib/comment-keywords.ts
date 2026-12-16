@@ -2,10 +2,49 @@ import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
 import { commentKeywordReply, detectProject, projectReply } from "@/lib/projects"
 
+async function bookUrl(): Promise<string> {
+  const cfg = await prisma.aIConfig.findFirst({ select: { calendlyUrl: true } }).catch(() => null)
+  return cfg?.calendlyUrl || `${process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"}/book`
+}
+
+/** The Auto-Pilot topic a text asks for (DOMUS, PARKSIDE, CASA, INVERTIR…), or null. */
+export async function keywordTopic(text: string): Promise<{ label: string; keyword: string; message: string } | null> {
+  return commentKeywordReply(text, await bookUrl())
+}
+
+/**
+ * Someone we already have as a lead: their Instagram/Messenger id is on a
+ * contact that has a phone or an email, or their bot sign-up finished.
+ * Only these get keyword info straight away — everyone else gives their
+ * name, email and phone first.
+ */
+export async function isKnownSocialLead(platform: "Instagram" | "Facebook", userKey: string): Promise<boolean> {
+  const hasContactInfo = { OR: [{ phone: { not: null } }, { email: { not: null } }] }
+  const contact = await prisma.contact.findFirst({
+    where: platform === "Instagram"
+      ? { instagramIgsid: userKey, ...hasContactInfo }
+      : { facebookPsid: userKey, ...hasContactInfo },
+    select: { phone: true, email: true },
+  }).catch(() => null)
+  if (contact && ((contact.phone || "").trim() || (contact.email || "").trim())) return true
+  const convo = platform === "Instagram"
+    ? await prisma.instagramConversation.findUnique({ where: { igUserId: userKey }, select: { state: true } }).catch(() => null)
+    : await prisma.facebookBotConversation.findUnique({ where: { psid: userKey }, select: { state: true } }).catch(() => null)
+  return convo?.state === "COMPLETE"
+}
+
+/** Opening DM of the sign-up when someone asked for a keyword topic. */
+export function topicGreeting(label: string): string {
+  const topic = label.replace(/\s*\([^)]*\)\s*$/, "")
+  return `¡Hola! 🏠 Con gusto te envío la información de ${topic}. Solo necesito un par de datos rápidos para enviártela. ¿Cuál es tu nombre?`
+}
+
 /**
  * A comment with one of the Auto-Pilot keywords (DOMUS, PARKSIDE, CASA,
- * INVERTIR…) gets the matching link by private message — once per person and
- * keyword per day — and Catherine a bell. Returns true when handled.
+ * INVERTIR…). Existing leads get the matching link by private message right
+ * away — once per person and keyword per day — and Catherine a bell. Anyone
+ * else is handed back as "signup": the caller starts the name → email →
+ * phone sign-up, and the link is sent when it is finished.
  */
 export async function handleCommentKeyword(opts: {
   platform: "Instagram" | "Facebook"
@@ -14,29 +53,30 @@ export async function handleCommentKeyword(opts: {
   text: string
   sendPrivate: (msg: string) => Promise<boolean>
   replyPublic: (msg: string) => Promise<unknown>
-}): Promise<boolean> {
-  const cfg = await prisma.aIConfig.findFirst({ select: { calendlyUrl: true } }).catch(() => null)
-  const bookUrl = cfg?.calendlyUrl || `${process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"}/book`
-  const reply = commentKeywordReply(opts.text, bookUrl)
+}): Promise<false | { kind: "sent" } | { kind: "signup"; label: string; keyword: string }> {
+  const reply = await keywordTopic(opts.text)
   if (!reply) return false
+  if (!(await isKnownSocialLead(opts.platform, opts.userKey))) {
+    return { kind: "signup", label: reply.label, keyword: reply.keyword }
+  }
   const marker = `cmt:${opts.platform}:${opts.userKey}:${reply.label}`
   const recent = await prisma.aINotification.findFirst({
     where: { metadata: marker, createdAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) } },
     select: { id: true },
   }).catch(() => null)
-  if (recent) return true
+  if (recent) return { kind: "sent" }
   const sent = await opts.sendPrivate(reply.message).catch(() => false)
   if (sent) opts.replyPublic("¡Listo! Te envié la información por mensaje privado 📩").catch(() => {})
   await prisma.aINotification.create({
     data: {
       type: opts.platform === "Instagram" ? "INSTAGRAM_REPLY" : "FACEBOOK_REPLY",
       title: `💬 ${opts.who} comentó por ${reply.label} (${opts.platform})`,
-      body: sent ? `Comentó "${opts.text.slice(0, 80)}" y le enviamos el link por mensaje privado.` : `Comentó "${opts.text.slice(0, 80)}" pero el mensaje privado no salió — respóndele desde ${opts.platform}.`,
+      body: sent ? `Ya es lead. Comentó "${opts.text.slice(0, 80)}" y le enviamos el link por mensaje privado.` : `Comentó "${opts.text.slice(0, 80)}" pero el mensaje privado no salió — respóndele desde ${opts.platform}.`,
       priority: "HIGH",
       metadata: marker,
     },
   }).catch(() => {})
-  return true
+  return { kind: "sent" }
 }
 
 // ─── Every other comment ─────────────────────────────────────────────────────
