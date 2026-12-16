@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma"
 import { ingestLead, applyTagAndEnroll } from "@/lib/lead-ingest"
+import { appendEventLeadToSheet } from "@/lib/google-sheets"
 
 // Shared "ticket confirmed" logic used by BOTH the Zapier/Make webhook
 // (/api/leads/eventbrite) and the native Eventbrite webhook
@@ -55,15 +56,22 @@ export async function confirmEventbriteTicket(t: TicketConfirmation): Promise<Ti
     }).catch(() => {})
   } else {
     // New person who registered on Eventbrite directly (no prior Facebook lead).
-    const tags = [confirmedTag]
-    if (eventTag) tags.push(eventTag)
+    // No welcome text/email: Eventbrite already confirmed their ticket, and the
+    // Facebook-lead welcome ("asegura tu lugar") is wrong for a ticket holder.
     const r = await ingestLead({
       firstName, lastName, email, phone: phoneRaw, source: "EVENTBRITE",
       campaign: eventName || "Eventbrite",
       message: `Registró su ticket en Eventbrite${eventName ? `: ${eventName}` : ""}`,
-      smsConsent: !!phoneRaw, tags,
+      smsConsent: !!phoneRaw, tags: [confirmedTag], skipWelcome: true,
     })
     contactId = r.contactId
+    // The event tag is applied HERE and awaited (ingestLead tags in the
+    // background), so the chase-plan enrollment it triggers already exists when
+    // it's stopped below. Then add them to the event's guest sheet.
+    if (eventTag) {
+      await applyTagAndEnroll(contactId, eventTag).catch(e => console.error("[eventbrite] event tag failed:", e))
+      appendEventLeadToSheet({ firstName, lastName: lastName || "", email, phone: phoneRaw, tags: [eventTag] }).catch(() => {})
+    }
   }
 
   // Stop the "get your ticket" chase: complete active enrollments in any plan
