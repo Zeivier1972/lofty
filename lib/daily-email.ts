@@ -7,7 +7,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 // Morning email written for the realtor, not a technician: who to contact
 // today first, and system detail only when something actually needs her.
-export function buildReportEmail(checks: CheckResult[], runAt: string, hoyUrl: string, counts: MorningCounts | null): string {
+export function buildReportEmail(checks: CheckResult[], runAt: string, hoyUrl: string, counts: MorningCounts | null, goalLine: string | null = null): string {
   const failed = checks.filter(c => !c.ok)
   const allOk = failed.length === 0
 
@@ -53,6 +53,7 @@ export function buildReportEmail(checks: CheckResult[], runAt: string, hoyUrl: s
   </td></tr>
   <tr><td style="background:white;padding:24px 32px 18px">
     ${parts.length ? `<p style="margin:0 0 18px;font-size:16px;line-height:1.6;color:#111827">${parts.join(" · ")}</p>` : ""}
+    ${goalLine ? `<p style="margin:0 0 18px;padding:10px 14px;background:#fffbeb;border-radius:10px;font-size:13px;line-height:1.5;color:#78350f">🎯 ${esc(goalLine)}</p>` : ""}
     <a href="${hoyUrl}" style="display:inline-block;background:#16a34a;color:white;font-weight:700;font-size:15px;text-decoration:none;padding:12px 22px;border-radius:10px">Abrir mi lista de Hoy →</a>
   </td></tr>
   ${statusBlock}
