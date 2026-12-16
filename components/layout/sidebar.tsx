@@ -9,7 +9,7 @@ import {
   Zap, Settings, ChevronLeft, ChevronRight, BarChart3,
   MessageSquare, Bot, Phone, Share2, Key, Globe,
   BellRing, UserCheck, Send, Inbox, ClipboardList, Plug, X, Instagram, Landmark, Facebook,
-  Wand2, Sparkles, ChevronDown, Mail, TrendingUp, Megaphone, Handshake, Activity, Video, Fingerprint, Tv,
+  Wand2, Sparkles, ChevronDown, Mail, TrendingUp, Megaphone, Handshake, Activity, Video, Fingerprint, Tv, Target,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useState } from "react"
@@ -52,6 +52,7 @@ const navGroups: NavGroup[] = [
     items: [
       { href: "/pipeline", icon: GitBranch, label: "Pipeline" },
       { href: "/transactions", icon: FileText, label: "Transacciones" },
+      { href: "/metas", icon: Target, label: "Metas" },
       { href: "/properties", icon: Home, label: "Propiedades" },
       { href: "/pre-construction", icon: Building2, label: "Preconstrucción" },
       { href: "/cma", icon: ClipboardList, label: "CMA" },

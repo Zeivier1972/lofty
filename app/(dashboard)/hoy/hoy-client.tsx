@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature, PhoneOff, Hourglass } from "lucide-react"
+import { Phone, MessageSquare, Check, Sparkles, Flame, Reply, UserPlus, CalendarClock, ListChecks, BarChart3, FileSignature, PhoneOff, Hourglass, Target } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/components/ui/use-toast"
 import type { HoyItem, HoyKind } from "@/lib/hoy"
@@ -28,7 +28,7 @@ function WhatsAppIcon({ className }: { className?: string }) {
   )
 }
 
-export default function HoyClient({ items: initial, failed }: { items: HoyItem[]; failed: boolean }) {
+export default function HoyClient({ items: initial, failed, goalLine = null, hasGoal = false }: { items: HoyItem[]; failed: boolean; goalLine?: string | null; hasGoal?: boolean }) {
   const [items, setItems] = useState(initial)
   const [askOutcome, setAskOutcome] = useState<string | null>(null)
   const { toast } = useToast()
@@ -73,6 +73,12 @@ export default function HoyClient({ items: initial, failed }: { items: HoyItem[]
         <h1 className="text-2xl font-bold text-gray-900">{greeting}, Catherine</h1>
         <p className="text-sm text-gray-500 capitalize">{today}</p>
       </div>
+
+      <Link href="/metas" className="mb-5 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900 hover:bg-amber-100">
+        <Target className="w-4 h-4 shrink-0 text-amber-600" />
+        <span className="flex-1">{hasGoal && goalLine ? goalLine : "Pon tu meta de comisiones del año y te digo cuántos cierres te faltan"}</span>
+        <span className="text-xs font-semibold shrink-0">Ver →</span>
+      </Link>
 
       <div className="flex items-center gap-2 flex-wrap mb-6">
         <div className="flex-1 min-w-[200px] text-sm text-gray-700">

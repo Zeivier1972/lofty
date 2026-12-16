@@ -8,6 +8,7 @@ import { runAllChecks } from "@/lib/health-checks"
 import { persistAndAlert } from "@/lib/health-monitor"
 import { getHoyItems } from "@/lib/hoy"
 import { buildReportEmail, type MorningCounts } from "@/lib/daily-email"
+import { getGciForecast, gciSummaryLine, miamiYear } from "@/lib/gci"
 
 function isAuthorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET
@@ -63,6 +64,7 @@ export async function GET(req: Request) {
     } catch (e: any) {
       console.error("[system-check] Hoy counts failed:", e?.message || e)
     }
+    const goalLine = await getGciForecast(miamiYear()).then(gciSummaryLine).catch(() => null)
     const dateEs = new Date().toLocaleDateString("es-US", { timeZone: "America/New_York", weekday: "long", day: "numeric", month: "long" })
     const summary = counts
       ? `${counts.new} nuevos · ${counts.replied} respondieron · ${counts.task} llamadas`
@@ -73,7 +75,7 @@ export async function GET(req: Request) {
         subject: allOk
           ? `☀️ Hoy: ${summary} · Todo funcionando ✅`
           : `⚠️ Hoy: ${summary} · Algo necesita tu atención`,
-        html: buildReportEmail(checks, dateEs.charAt(0).toUpperCase() + dateEs.slice(1), "https://www.catherinegomezrealtor.com/hoy", counts),
+        html: buildReportEmail(checks, dateEs.charAt(0).toUpperCase() + dateEs.slice(1), "https://www.catherinegomezrealtor.com/hoy", counts, goalLine),
         transactional: true,
       })
     } catch (e: any) {
