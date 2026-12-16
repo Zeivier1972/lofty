@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { tagsForFormLead, campaignLabelTag } from "@/lib/facebook-form-tags"
+import { eventTagForKeyword } from "@/lib/projects"
 import { NextResponse } from "next/server"
 import { readMetaWebhook } from "@/lib/meta-webhook"
 import { prisma } from "@/lib/prisma"
@@ -712,6 +713,7 @@ export async function POST(req: Request) {
             campaign: convo.intent ? `Facebook Bot — ${convo.intent.replace(/_/g, " ")}` : convo.campaignKeyword ? `Facebook Bot — ${convo.campaignKeyword}` : "Facebook Bot",
             notes: `FB Comment Bot · PSID: ${psid}${convo.intent ? ` | Interés: ${convo.intent.replace(/_/g, " ")}` : ""}`,
             smsConsent: true,
+            tags: eventTagForKeyword(convo.campaignKeyword) ? [eventTagForKeyword(convo.campaignKeyword)!] : undefined,
             // Already thanked (and sent the guide) in this DM thread.
             skipWelcome: true,
           })

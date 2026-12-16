@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic"
 
+import { eventTagForKeyword } from "@/lib/projects"
 import { NextResponse } from "next/server"
 import { readMetaWebhook } from "@/lib/meta-webhook"
 import { prisma } from "@/lib/prisma"
@@ -571,6 +572,8 @@ export async function POST(req: Request) {
               : "Instagram Bot",
             notes: `IG: @${convo.igUsername || igUserId}`,
             smsConsent: true,
+            // "Comenta BOGOTA" → the event tag: plan, reminders, guest sheet.
+            tags: eventTagForKeyword(convo.campaignKeyword) ? [eventTagForKeyword(convo.campaignKeyword)!] : undefined,
             // Already thanked (and sent the guide) in this DM thread.
             skipWelcome: true,
           })
