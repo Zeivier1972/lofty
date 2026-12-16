@@ -10,7 +10,7 @@ import {
   extractEmail, extractPhone, isOptOut, getInstagramUserProfile, logInstagramMessage,
 } from "@/lib/instagram"
 import { detectProject, projectReply } from "@/lib/projects"
-import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
+import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, recognizeSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
 import { getInstagramMediaCaption } from "@/lib/instagram"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
@@ -175,9 +175,11 @@ export async function POST(req: Request) {
         }
 
         if (!topic && !matchesKeyword(commentText)) {
-          // No keyword: Sofía still answers (question → DM, praise → thanks).
+          // No keyword: Sofía still answers (praise → thanks; a question from
+          // an existing lead → the info by DM; a question from anyone else →
+          // the sign-up below, info at the end).
           if (!pausedCommenter) {
-            await handleOtherComment({
+            const r = await handleOtherComment({
               platform: "Instagram",
               userKey: igUserId,
               who: igUsername ? `@${igUsername}` : "Alguien",
@@ -185,9 +187,10 @@ export async function POST(req: Request) {
               sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
               replyPublic: msg => publicReplyToComment(commentId, msg),
               postContext: await postContextFor(val?.media?.id, () => getInstagramMediaCaption(val?.media?.id)),
-            }).catch(e => console.error("[IG bot] other-comment reply failed:", e))
+            }).catch(e => { console.error("[IG bot] other-comment reply failed:", e); return undefined })
+            if (r && r.kind === "signup") topic = r
           }
-          continue
+          if (!topic) continue
         }
 
         const existing = await prisma.instagramConversation.findUnique({ where: { igUserId } })
@@ -380,11 +383,33 @@ export async function POST(req: Request) {
 
         // No conversation — only start one if they used a keyword
         if (!convo) {
+          if (isOptOut(text)) continue
           const dmTopic = project ? await keywordTopic(text) : null
-          if (!dmTopic && !matchesKeyword(text)) continue
+          const profile = await getInstagramUserProfile(igUserId).catch(() => null)
+          if (!dmTopic && !matchesKeyword(text)) {
+            // A plain DM ("hola", "info?"). Used to get no answer at all.
+            // Existing leads get Sofía's reply; anyone else is asked for
+            // name → email → phone first.
+            if (await recognizeSocialLead("Instagram", igUserId, profile?.name)) {
+              const lead = await prisma.contact.findFirst({ where: { instagramIgsid: igUserId }, select: { id: true, firstName: true, lastName: true } })
+              await prisma.aINotification.create({
+                data: {
+                  type: "INSTAGRAM_REPLY",
+                  title: `💬 ${lead ? `${lead.firstName} ${lead.lastName || ""}`.trim() : "Un lead"} escribió por Instagram`,
+                  body: text.slice(0, 200),
+                  priority: "HIGH",
+                  contactId: lead?.id,
+                },
+              }).catch(() => {})
+              const result = await generateSocialAIReply(text, { firstName: lead?.firstName || null, campaignKeyword: null, platform: "INSTAGRAM" }).catch(() => null)
+              if (result && await sendInstagramDM(igUserId, result.reply)) {
+                captureFromChannelSoon("instagram", lead?.id || null, "Instagram", result.reply, text)
+              }
+              continue
+            }
+          }
           const built = await buildGreeting(text, dmTopic)
           const campaignKeyword = built.campaignKeyword
-          const profile = await getInstagramUserProfile(igUserId).catch(() => null)
           const g = greetingFor(built.greeting, usableName(profile?.name))
           const greeting = g.greeting
           convo = await prisma.instagramConversation.create({
