@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic"
 import { prisma } from "@/lib/prisma"
 import { sendSMS, sendWhatsApp, toE164, sanitizeSmsBody } from "@/lib/sms"
 import { searchIdxListings, fetchPrimaryPhotos } from "@/lib/bridge"
-import { findEventByAdText, findEventByTag, rsvpUrl, type EventInfo } from "@/lib/events"
+import { findEventByAdText, findEventByTag, rsvpUrl, eventShortUrl, type EventInfo } from "@/lib/events"
 import { applyTagAndEnroll } from "@/lib/lead-ingest"
 import { appendEventLeadToSheet } from "@/lib/google-sheets"
 import { handleSlotReply, makeOffer } from "@/lib/slot-offer"
@@ -588,7 +588,7 @@ export async function POST(req: Request) {
     if (taggedEvent) {
       ctx.push(
         `EVENTO AL QUE ESTE LEAD ESTÁ REGISTRADO/INTERESADO: Evento de Inversión en Miami en ${taggedEvent.city}, ${taggedEvent.dateLabel}` +
-        `${taggedEvent.venue ? `, ${taggedEvent.venue}` : ""}. Entrada gratis, cupos limitados. ${taggedEvent.link ? `Link de registro: ${taggedEvent.link}` : `Link para confirmar su asistencia: ${rsvpUrl(taggedEvent, contact.id)}`}` +
+        `${taggedEvent.venue ? `, ${taggedEvent.venue}` : ""}. Entrada gratis, cupos limitados. ${taggedEvent.link ? `Link de registro: ${eventShortUrl(taggedEvent)}` : `Link para confirmar su asistencia: ${rsvpUrl(taggedEvent, contact.id)}`}` +
         ` — usa SOLO estos datos del evento, nunca inventes fecha, lugar ni link.`
       )
     }

@@ -4,7 +4,7 @@ import { triggerOutboundCall } from "@/lib/vapi"
 import { sendEmail } from "@/lib/email"
 import { sendSMS, sendWhatsApp, sendWhatsAppTemplate, toE164 } from "@/lib/sms"
 import { sendCapiEvent, type CapiBrowserSignals } from "@/lib/facebook"
-import { findEventByTag, rsvpUrl } from "@/lib/events"
+import { findEventByTag, rsvpUrl, eventShortUrl } from "@/lib/events"
 import { isLabelTag } from "@/lib/facebook-form-tags"
 import { appendEventLeadToSheet } from "@/lib/google-sheets"
 
@@ -407,7 +407,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       // recognize what they signed up for (fixes "I don't know how you got my
       // number"). Non-event leads fall through to the investor/regular welcome
       // below, which stays geared to the campaign they came from.
-      const smsBody = `Hola ${firstName}, soy Sofia de Catherine Gomez Realtor. Gracias por registrarte en nuestro Evento de Inversion en Miami en ${eventInfo.city} (${eventInfo.dateLabel}). Catherine te contactara pronto. ${eventInfo.link ? `Asegura tu lugar: ${eventInfo.link}` : `Confirma tu asistencia aqui: ${rsvpUrl(eventInfo, contact.id)}`}`
+      const smsBody = `Hola ${firstName}, soy Sofia de Catherine Gomez Realtor. Gracias por registrarte en nuestro Evento de Inversion en Miami en ${eventInfo.city} (${eventInfo.dateLabel}). Catherine te contactara pronto. ${eventInfo.link ? `Asegura tu lugar: ${eventShortUrl(eventInfo)}` : `Confirma tu asistencia aqui: ${rsvpUrl(eventInfo, contact.id)}`}`
       // sendSMS resolves to null when the text never left — the automated kill
       // switch, the budget cap, the per-contact cooldown, doNotText, or a Twilio
       // rejection. Only record the activity when it actually went out, and never

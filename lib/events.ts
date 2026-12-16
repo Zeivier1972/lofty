@@ -79,9 +79,25 @@ export function rsvpUrl(ev: EventInfo, contactId: string): string {
   return `${base}/api/rsvp?c=${encodeURIComponent(contactId)}&ev=${encodeURIComponent(ev.tag)}`
 }
 
-/** Where a lead signs up: Eventbrite when the event has it, else the RSVP page. */
+/** URL slug for an event's city: "Bogotá" → "bogota". */
+export const eventSlug = (ev: EventInfo) => normalize(ev.city).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+
+/** The upcoming event for a short-link slug (/evento/bogota). */
+export const findUpcomingEventBySlug = (slug: string) =>
+  upcomingEvents().find(e => eventSlug(e) === (slug || "").toLowerCase())
+
+/**
+ * Short branded link to the event's Eventbrite page, for texts:
+ * catherinegomezrealtor.com/evento/bogota (redirects; see app/evento/[city]).
+ */
+export function eventShortUrl(ev: EventInfo): string {
+  const base = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
+  return ev.link ? `${base}/evento/${eventSlug(ev)}` : ""
+}
+
+/** Where a lead signs up: Eventbrite (via the short link) when the event has it, else the RSVP page. */
 export function signupUrl(ev: EventInfo, contactId: string): string {
-  return ev.link || rsvpUrl(ev, contactId)
+  return eventShortUrl(ev) || rsvpUrl(ev, contactId)
 }
 
 export function findEventByTag(tag: string): EventInfo | undefined {
