@@ -22,6 +22,7 @@ const EB_API_HOST = "https://www.eventbriteapi.com/"
 // Map each Eventbrite event id (from the event URL) to its CRM tag — the SAME
 // utm_content tag the Facebook form applies, so the right chase-plan stops.
 const EVENT_TAG_BY_ID: Record<string, { tag: string; name: string }> = {
+  "2006927147122": { tag: "Evento Bogota Enero 2027", name: "Florida como destino inmobiliario — Bogotá (16ª edición)" },
   "1998107399018": { tag: "Evento Septiembre 2026 Bogota", name: "Evento de Inversión en Miami — Bogotá" },
   "1998110626672": { tag: "Evento Medellin Septiembre 2026", name: "Evento de Inversión en Miami — Medellín" },
 }

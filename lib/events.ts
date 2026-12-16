@@ -23,7 +23,7 @@ export const EVENTS: EventInfo[] = [
     city: "Bogotá",
     dateLabel: "29 y 30 de enero",
     isoDate: "2027-01-29",
-    link: "",
+    link: "https://www.eventbrite.com/e/2006927147122?aff=oddtdtcreator",
     sheetTab: "Bogota Enero 29 y 30",
     formMatch: /\bevento\b.*bogot[aá].*\benero|\benero.*bogot[aá]/i, // no \b after \"á\" (not a word char)
   },
