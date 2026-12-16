@@ -381,7 +381,7 @@ export default function SmartPlansClient({ plans: initial, tags }: { plans: Plan
 
   const [seedingEvents, setSeedingEvents] = useState(false)
   const seedEventPlans = async () => {
-    if (!confirm("Crear/actualizar los planes de los eventos de septiembre (Bogotá y Medellín) e inscribir a los leads ya etiquetados?")) return
+    if (!confirm("Crear/actualizar los planes de los próximos eventos (ej. Bogotá 29 y 30 de enero) e inscribir a los leads ya etiquetados?")) return
     setSeedingEvents(true)
     try {
       const res = await fetch("/api/admin/seed-event-plans", { method: "POST" })
@@ -467,7 +467,7 @@ export default function SmartPlansClient({ plans: initial, tags }: { plans: Plan
           <Button onClick={cloneCostaRica} disabled={cloningCR} size="sm" variant="outline" className="gap-2" title="Copia el plan de Colombia y lo adapta a Costa Rica">
             <Zap className="w-4 h-4" /> {cloningCR ? "Creando…" : "Plan Costa Rica"}
           </Button>
-          <Button onClick={seedEventPlans} disabled={seedingEvents} size="sm" variant="outline" className="gap-2" title="Crea los planes de los eventos de septiembre (Bogotá y Medellín)">
+          <Button onClick={seedEventPlans} disabled={seedingEvents} size="sm" variant="outline" className="gap-2" title="Crea los planes de los próximos eventos">
             <Zap className="w-4 h-4" /> {seedingEvents ? "Creando…" : "Planes Eventos"}
           </Button>
           <Button onClick={() => setShowBuilder(true)} size="sm" className="bg-lofty-600 hover:bg-lofty-700 gap-2">

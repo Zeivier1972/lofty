@@ -1,3 +1,5 @@
+import { eventTagForNames } from "@/lib/events"
+
 /**
  * Tags a Facebook lead-form lead must get from WHICH form or ad it came from,
  * so the right smart plan enrolls it.
@@ -62,6 +64,10 @@ const PROJECT_TAGS: { match: RegExp; tag: string }[] = [
 
 export function tagsForFormLead(formId?: string | null, names: (string | null | undefined)[] = []): string[] {
   const tags = new Set<string>()
+  // An event form/campaign ("Evento Bogotá Enero26") → that event's tag, which
+  // triggers its nurture plan, reminders, RSVP and guest sheet (lib/events.ts).
+  const ev = eventTagForNames(names)
+  if (ev) tags.add(ev)
   for (const r of PROJECT_TAGS) if (names.some(n => n && r.match.test(n))) tags.add(r.tag)
   // No campaign named a project → fall back to the form's default (if any).
   if (!tags.size && formId) for (const t of FORM_TAGS[String(formId)] ?? []) tags.add(t)

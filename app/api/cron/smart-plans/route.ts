@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic"
 
+import { upcomingEvents, signupUrl } from "@/lib/events"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { isAssignedToPartner } from "@/lib/referral"
@@ -149,8 +150,18 @@ export async function GET(req: Request) {
       else if (reg?.webinar.slug) nextWebinarUrl = `${base}/webinar/${reg.webinar.slug}`
     }
 
+    // {event_signup_url}: where this lead signs up for the event they're tagged
+    // for — Eventbrite when the event has it, else their one-click RSVP page.
+    let eventSignup = `${process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"}/book`
+    if (steps.some(st => /\{event_signup_url\}/i.test(`${st.content || ""} ${st.subject || ""}`))) {
+      const ct = await prisma.contactTag.findMany({ where: { contactId: contact.id }, select: { tag: { select: { name: true } } } }).catch(() => [])
+      const ev = upcomingEvents().find(e => ct.some(t => t.tag.name.toLowerCase() === e.tag.toLowerCase()))
+      if (ev) eventSignup = signupUrl(ev, contact.id)
+    }
+
     const fill = (text: string) =>
       text
+        .replace(/\{event_signup_url\}/gi, eventSignup)
         .replace(/\{next_webinar_url\}/gi, nextWebinarUrl)
         .replace(/\{first_name\}/gi, contact.firstName)
         .replace(/\{last_name\}/gi, contact.lastName || "")
