@@ -10,8 +10,10 @@ import { upcomingEvents } from "@/lib/events"
 // refresh the copy. Past events are left alone.
 
 function steps(city: string, dateLabel: string, eventLink: string) {
-  // No Eventbrite → each lead gets their own one-click RSVP page.
-  const link = eventLink || "{event_signup_url}"
+  // Short branded link to Eventbrite, or (no Eventbrite) each lead's own
+  // one-click RSVP page — {event_signup_url} resolves to whichever applies.
+  void eventLink
+  const link = "{event_signup_url}"
   return [
     // Day 0 — welcome + excitement + register
     { type: "WHATSAPP", delay: 0, content: `¡Hola {first_name}! 🎉 Soy Sofía, de Catherine Gómez Realtor. ¡Qué emoción que te unas a nuestro Evento de Inversión en Miami en ${city} (${dateLabel})! 🏙️ Va a ser una noche que puede cambiar tu futuro financiero. 🎟️ Asegura tu lugar GRATIS (cupos limitados): ${link}` },

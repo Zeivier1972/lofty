@@ -5,7 +5,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { sendSMS, toE164 } from "@/lib/sms"
 import { sendEmail } from "@/lib/email"
-import { EVENTS } from "@/lib/events"
+import { EVENTS, eventShortUrl } from "@/lib/events"
 
 // Date-ANCHORED event reminders. Runs daily; for each event, when it is exactly
 // 7 / 3 / 1 / 0 days away it sends a countdown reminder (email + SMS) to everyone
@@ -76,7 +76,7 @@ export async function GET(req: Request) {
       const sms = ticketed
         ? `${first} 🎉 ${when === "HOY" ? "¡HOY" : when === "Mañana" ? "¡Mañana" : `¡${when.toLowerCase()}`} es el Evento de Inversión en Miami en ${ev.city}! (${ev.dateLabel})${venueLine}. Confirma tu asistencia 👉 ${rsvpBase}`
         : ev.link
-          ? `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel}). Asegura tu lugar GRATIS: ${ev.link} · ¿Asistirás? 👉 ${rsvpBase}`
+          ? `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel}). Asegura tu lugar GRATIS: ${eventShortUrl(ev)} · ¿Asistirás? 👉 ${rsvpBase}`
           : `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel})${venueLine}. ¿Asistirás? Confírmalo aquí 👉 ${rsvpBase}`
 
       const rsvpButtons = `<div style="margin:22px 0"><p style="color:#1E3A5F;font-weight:bold;margin:0 0 10px">¿Nos acompañas?</p><a href="${rsvpBase}&a=yes" style="background:#059669;color:#fff;padding:13px 26px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px">✅ Sí, asistiré</a><a href="${rsvpBase}&a=no" style="background:#e5e7eb;color:#374151;padding:13px 26px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px">No podré</a></div>`
