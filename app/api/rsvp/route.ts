@@ -60,6 +60,17 @@ export async function GET(req: Request) {
     },
   }).catch(() => {})
 
+  // Either answer ends the "Reserva tu lugar" chase plan for this event: a
+  // "yes" is their registration (events without Eventbrite), a "no" means stop.
+  const evTagRow = await prisma.tag.findFirst({ where: { name: { equals: ev.tag, mode: "insensitive" } }, select: { id: true } }).catch(() => null)
+  if (evTagRow) {
+    const plans = await prisma.smartPlan.findMany({ where: { trigger: `CONTACT_TAGGED:${evTagRow.id}` }, select: { id: true } }).catch(() => [])
+    if (plans.length) await prisma.smartPlanEnrollment.updateMany({
+      where: { contactId: contact.id, planId: { in: plans.map(p => p.id) }, status: "ACTIVE" },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    }).catch(() => {})
+  }
+
   // Someone declining is worth a heads-up so Catherine can try to recover them.
   if (!going) {
     await prisma.aINotification.create({
@@ -77,7 +88,7 @@ export async function GET(req: Request) {
     ? page("¡Confirmado!",
         `<div style="font-size:40px">🎉</div><h2 style="color:#1E3A5F;margin:8px 0">¡Gracias ${first}!</h2>
          <p style="color:#555;line-height:1.6">Tu asistencia al <strong>Evento de Inversión en Miami</strong> en ${ev.city} (${ev.dateLabel}) está <strong>confirmada</strong>.${ev.venue ? ` Nos vemos en <strong>${ev.venue}</strong>.` : ""}</p>
-         <p style="margin-top:20px"><a href="${ev.link}" style="background:#1E3A5F;color:#C9A84C;padding:12px 28px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">🎟️ Ver mi ticket</a></p>`)
+         ${ev.link ? `<p style="margin-top:20px"><a href="${ev.link}" style="background:#1E3A5F;color:#C9A84C;padding:12px 28px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">🎟️ Ver mi ticket</a></p>` : ""}`)
     : page("Gracias por avisar",
         `<h2 style="color:#1E3A5F;margin:0 0 8px">Entendido, ${first}</h2>
          <p style="color:#555;line-height:1.6">Gracias por avisarnos que no podrás asistir al evento de ${ev.city}. Si cambias de opinión, tu lugar sigue disponible.</p>

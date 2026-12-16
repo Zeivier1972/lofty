@@ -75,13 +75,15 @@ export async function GET(req: Request) {
       // SMS — short, with a single RSVP link (leads to Sí/No buttons)
       const sms = ticketed
         ? `${first} 🎉 ${when === "HOY" ? "¡HOY" : when === "Mañana" ? "¡Mañana" : `¡${when.toLowerCase()}`} es el Evento de Inversión en Miami en ${ev.city}! (${ev.dateLabel})${venueLine}. Confirma tu asistencia 👉 ${rsvpBase}`
-        : `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel}). Asegura tu lugar GRATIS: ${ev.link} · ¿Asistirás? 👉 ${rsvpBase}`
+        : ev.link
+          ? `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel}). Asegura tu lugar GRATIS: ${ev.link} · ¿Asistirás? 👉 ${rsvpBase}`
+          : `${first} 🎉 ${when} es el Evento de Inversión en Miami en ${ev.city} (${ev.dateLabel})${venueLine}. ¿Asistirás? Confírmalo aquí 👉 ${rsvpBase}`
 
       const rsvpButtons = `<div style="margin:22px 0"><p style="color:#1E3A5F;font-weight:bold;margin:0 0 10px">¿Nos acompañas?</p><a href="${rsvpBase}&a=yes" style="background:#059669;color:#fff;padding:13px 26px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px">✅ Sí, asistiré</a><a href="${rsvpBase}&a=no" style="background:#e5e7eb;color:#374151;padding:13px 26px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px">No podré</a></div>`
 
       const emailHtml = ticketed
         ? `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><h2 style="color:#1E3A5F">${first}, ${when.toLowerCase()} nos vemos en ${ev.city} 🎉</h2><p style="color:#555;line-height:1.6">El <strong>${ev.dateLabel}</strong>${venueLine} vas a descubrir, paso a paso, cómo invertir en Miami desde Colombia. ¡Prepárate!</p>${rsvpButtons}<p style="color:#777;font-size:13px">Ya tienes tu ticket — solo confírmanos que asistirás. 🚀</p></div>`
-        : `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><h2 style="color:#1E3A5F">${first}, ${when.toLowerCase()} es el evento en ${ev.city} 🎉</h2><p style="color:#555;line-height:1.6">El <strong>${ev.dateLabel}</strong> te mostramos cómo invertir en Miami desde Colombia. Los cupos son limitados.</p><p style="text-align:center;margin:22px 0"><a href="${ev.link}" style="background:#1E3A5F;color:#C9A84C;padding:14px 30px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">🎟️ Asegurar mi lugar gratis</a></p>${rsvpButtons}</div>`
+        : `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><h2 style="color:#1E3A5F">${first}, ${when.toLowerCase()} es el evento en ${ev.city} 🎉</h2><p style="color:#555;line-height:1.6">El <strong>${ev.dateLabel}</strong> te mostramos cómo invertir en Miami desde Colombia. Los cupos son limitados.</p>${ev.link ? `<p style="text-align:center;margin:22px 0"><a href="${ev.link}" style="background:#1E3A5F;color:#C9A84C;padding:14px 30px;border-radius:50px;text-decoration:none;font-weight:bold;display:inline-block">🎟️ Asegurar mi lugar gratis</a></p>` : ""}${rsvpButtons}</div>`
 
       let didSend = false
       if (c.phone) {
