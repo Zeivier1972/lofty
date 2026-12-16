@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { prisma } from "@/lib/prisma"
-import { commentKeywordReply, detectProject, projectReply } from "@/lib/projects"
+import { commentKeywordReply, detectProject, projectReply, eventTagForKeyword } from "@/lib/projects"
+import { applyTagAndEnroll } from "@/lib/lead-ingest"
 
 async function bookUrl(): Promise<string> {
   const cfg = await prisma.aIConfig.findFirst({ select: { calendlyUrl: true } }).catch(() => null)
@@ -98,6 +99,15 @@ export async function handleCommentKeyword(opts: {
   if (recent) return { kind: "sent" }
   const sent = await opts.sendPrivate(reply.message).catch(() => false)
   if (sent) opts.replyPublic("¡Listo! Te envié la información por mensaje privado 📩").catch(() => {})
+  // An existing lead asking for an event ("BOGOTA") joins that event's list.
+  const evTag = eventTagForKeyword(reply.keyword)
+  if (evTag) {
+    const c = await prisma.contact.findFirst({
+      where: opts.platform === "Instagram" ? { instagramIgsid: opts.userKey } : { facebookPsid: opts.userKey },
+      select: { id: true },
+    }).catch(() => null)
+    if (c) await applyTagAndEnroll(c.id, evTag).catch(() => {})
+  }
   await prisma.aINotification.create({
     data: {
       type: opts.platform === "Instagram" ? "INSTAGRAM_REPLY" : "FACEBOOK_REPLY",

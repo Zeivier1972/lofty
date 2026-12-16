@@ -1,3 +1,4 @@
+import { upcomingEvents, eventSlug, eventShortUrl, findUpcomingEventBySlug } from "@/lib/events"
 /**
  * The project landing pages on the site, in one place — so Sofía can answer
  * "me interesa House of Wellness" with that project's page instead of asking
@@ -133,6 +134,21 @@ export function commentKeywordReply(text: string, bookUrl: string): { label: str
 
   const t = norm(text).replace(/[^\w\s]/g, " ").trim()
   const short = t.split(/\s+/).filter(Boolean).length <= 4
+  // "Comenta BOGOTA" → the upcoming event in that city: its registration link.
+  if (short) {
+    const ev = upcomingEvents().find(e => new RegExp(`\\b${eventSlug(e)}\\b`).test(t))
+    if (ev) {
+      const link = eventShortUrl(ev) || `${BASE}/evento/${eventSlug(ev)}`
+      return {
+        label: `Evento ${ev.city} (${ev.dateLabel})`,
+        keyword: eventSlug(ev).toUpperCase(),
+        message:
+          `¡Hola! 🎉 Aquí tienes el enlace para registrarte a nuestro evento "Florida como destino inmobiliario" en ${ev.city} ` +
+          `(${ev.dateLabel})${ev.venue ? `, ${ev.venue}` : ""}:\n${link}\n\n` +
+          `Los cupos son limitados. Si tienes cualquier pregunta, escríbeme aquí 😊`,
+      }
+    }
+  }
   if (short && /\bcasas?\b/.test(t)) {
     return {
       label: "Casas nuevas (CASA)",
@@ -153,4 +169,9 @@ export function commentKeywordReply(text: string, bookUrl: string): { label: str
     }
   }
   return null
+}
+
+/** The event tag a comment keyword ("BOGOTA") stands for, if it's an upcoming event. */
+export function eventTagForKeyword(keyword?: string | null): string | null {
+  return keyword ? findUpcomingEventBySlug(keyword.toLowerCase())?.tag || null : null
 }
