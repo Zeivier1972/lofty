@@ -177,12 +177,14 @@ export async function handleOtherComment(opts: {
   replyPublic: (msg: string) => Promise<unknown>
   /** Caption of the post the comment is on. */
   postContext?: string
+  /** Treat it as a request for info even if the wording doesn't say so (a trigger keyword). */
+  forceInterest?: boolean
 }): Promise<void | { kind: "signup"; label: string; keyword: string }> {
   const text = (opts.text || "").trim()
   if (!text || SKIP.test(text)) return
 
   const day = new Date().toISOString().slice(0, 10)
-  const marker = `cmt-any:${opts.platform}:${opts.userKey}:${day}`
+  const marker = opts.forceInterest ? `cmt-kw:${opts.platform}:${opts.userKey}:${day}` : `cmt-any:${opts.platform}:${opts.userKey}:${day}`
   const seen = await prisma.aINotification.findFirst({ where: { metadata: marker }, select: { id: true } }).catch(() => null)
   if (seen) return
 
@@ -190,7 +192,7 @@ export async function handleOtherComment(opts: {
   const keyword = postKeyword(caption)
   const local = keyword === "CASA" || (!keyword && isLocalTopic(caption))
 
-  const interested = INTEREST.test(text)
+  const interested = !!opts.forceInterest || INTEREST.test(text)
 
   // Someone asking for info who is not a lead yet: no info until they give
   // their name, email and phone. The caller starts that sign-up and the
@@ -228,4 +230,35 @@ export async function handleOtherComment(opts: {
       metadata: marker,
     },
   }).catch(() => {})
+}
+
+/**
+ * An existing lead commented a campaign / trigger keyword: no sign-up (we
+ * have their details). The keyword's guide or brochure if it has one,
+ * otherwise the info message that fits the post.
+ */
+export async function answerKnownLeadKeyword(opts: {
+  platform: "Instagram" | "Facebook"
+  userKey: string
+  who: string
+  text: string
+  guide: { title: string; url: string } | null
+  sendPrivate: (msg: string) => Promise<boolean>
+  replyPublic: (msg: string) => Promise<unknown>
+  postContext?: string
+}): Promise<void> {
+  if (opts.guide) {
+    const sent = await opts.sendPrivate(`📚 Aquí está "${opts.guide.title}":\n${opts.guide.url}\n\n¿Tienes alguna pregunta? Escríbeme por aquí 😊`).catch(() => false)
+    if (sent) Promise.resolve(opts.replyPublic("¡Listo! Te envié la información por mensaje privado 📩")).catch(() => {})
+    await prisma.aINotification.create({
+      data: {
+        type: opts.platform === "Instagram" ? "INSTAGRAM_REPLY" : "FACEBOOK_REPLY",
+        title: `💬 ${opts.who} comentó "${opts.text.slice(0, 30)}" (${opts.platform})`,
+        body: sent ? `Ya es lead: le enviamos "${opts.guide.title}" por mensaje privado.` : `Ya es lead, pero el mensaje privado no salió — respóndele desde ${opts.platform}.`,
+        priority: "HIGH",
+      },
+    }).catch(() => {})
+    return
+  }
+  await handleOtherComment({ ...opts, forceInterest: true })
 }

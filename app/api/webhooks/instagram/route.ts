@@ -10,7 +10,7 @@ import {
   extractEmail, extractPhone, isOptOut, getInstagramUserProfile, logInstagramMessage,
 } from "@/lib/instagram"
 import { detectProject, projectReply } from "@/lib/projects"
-import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, recognizeSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
+import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, recognizeSocialLead, keywordTopic, topicGreeting, answerKnownLeadKeyword } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
 import { getInstagramMediaCaption } from "@/lib/instagram"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
@@ -24,6 +24,17 @@ import { stopOnAbuse } from "@/lib/abusive-message"
  * one sitting is messaged once, short enough to be useful the next day.
  */
 const RESEND_GREETING_AFTER_MS = 60 * 60 * 1000
+
+/** The guide/brochure a keyword delivers (lead magnet or campaign PDF), if any. */
+async function keywordGuide(text: string, campaign: { keyword: string; pdfUrl: string | null; pdfName: string | null } | null | undefined): Promise<{ title: string; url: string } | null> {
+  const kw = await detectKeyword(text).catch(() => null)
+  if (kw && kw !== "LISTO") {
+    const magnet = await prisma.leadMagnet.findUnique({ where: { keyword: kw } }).catch(() => null)
+    if (magnet?.guideUrl) return { title: magnet.title, url: magnet.guideUrl }
+  }
+  if (campaign?.pdfUrl) return { title: campaign.pdfName || "Documento exclusivo", url: `${process.env.NEXT_PUBLIC_APP_URL || ""}/brochure/${campaign.keyword}` }
+  return null
+}
 
 const INTENT_TAG_COLORS: Record<string, string> = {
   comprador_vivienda: "#22C55E",
@@ -231,6 +242,22 @@ export async function POST(req: Request) {
           continue
         }
 
+        // An existing lead who commented a campaign/trigger keyword: we already
+        // have their details, so send the info instead of the sign-up.
+        if (!topic && await isKnownSocialLead("Instagram", igUserId)) {
+          await answerKnownLeadKeyword({
+            platform: "Instagram",
+            userKey: igUserId,
+            who: igUsername ? `@${igUsername}` : "Alguien",
+            text: commentText,
+            guide: await keywordGuide(commentText, findCampaign(commentText)),
+            sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
+            replyPublic: msg => publicReplyToComment(commentId, msg),
+            postContext: await postContextFor(val?.media?.id, () => getInstagramMediaCaption(val?.media?.id)),
+          }).catch(e => console.error("[IG bot] known-lead keyword reply failed:", e))
+          continue
+        }
+
         const built = await buildGreeting(commentText, topic)
         const campaignKeyword = built.campaignKeyword
         // Their profile usually already has their name: don't ask for it.
@@ -386,11 +413,17 @@ export async function POST(req: Request) {
           if (isOptOut(text)) continue
           const dmTopic = project ? await keywordTopic(text) : null
           const profile = await getInstagramUserProfile(igUserId).catch(() => null)
-          if (!dmTopic && !matchesKeyword(text)) {
-            // A plain DM ("hola", "info?"). Used to get no answer at all.
-            // Existing leads get Sofía's reply; anyone else is asked for
-            // name → email → phone first.
+          if (!dmTopic) {
+            // A plain DM ("hola", "info?") used to get no answer at all, and a
+            // keyword DM from an existing lead re-asked their details. Existing
+            // leads get the keyword's guide, or Sofía's reply; anyone else is
+            // asked for name → email → phone first.
             if (await recognizeSocialLead("Instagram", igUserId, profile?.name)) {
+              const guide = matchesKeyword(text) ? await keywordGuide(text, findCampaign(text)) : null
+              if (guide) {
+                await sendInstagramDM(igUserId, `📚 Aquí está "${guide.title}":\n${guide.url}\n\n¿Tienes alguna pregunta? Escríbeme por aquí 😊`)
+                continue
+              }
               const lead = await prisma.contact.findFirst({ where: { instagramIgsid: igUserId }, select: { id: true, firstName: true, lastName: true } })
               await prisma.aINotification.create({
                 data: {
