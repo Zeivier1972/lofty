@@ -122,15 +122,21 @@ export function projectsForPrompt(): string {
  * buyers) or "INVERTIR" (international investors). CASA/INVERTIR only count
  * in short comments, so "qué linda casa" on a photo doesn't trigger a DM.
  */
-export function commentKeywordReply(text: string, bookUrl: string): { label: string; message: string } | null {
+export function commentKeywordReply(text: string, bookUrl: string): { label: string; keyword: string; message: string } | null {
   const project = detectProject(text)
-  if (project) return { label: project.name, message: projectReply(project, null, bookUrl) }
+  if (project) {
+    // The word that matched ("PARKSIDE", "DOMUS"…): stored on the sign-up so
+    // the same reply can be sent once the person has given their details.
+    const hit = norm(text).match(project.match)?.[0] || project.name
+    return { label: project.name, keyword: hit.toUpperCase(), message: projectReply(project, null, bookUrl) }
+  }
 
   const t = norm(text).replace(/[^\w\s]/g, " ").trim()
   const short = t.split(/\s+/).filter(Boolean).length <= 4
   if (short && /\bcasas?\b/.test(t)) {
     return {
       label: "Casas nuevas (CASA)",
+      keyword: "CASA",
       message:
         `¡Hola! 🏡 Aquí tienes las casas y townhomes nuevos en South Florida, con precios y fotos:\n${BASE}/new-construction\n\n` +
         `Con el builder muchas veces hay incentivos (costos de cierre o tasa reducida) y tener tu propia Realtor no te cuesta nada. ` +
@@ -140,6 +146,7 @@ export function commentKeywordReply(text: string, bookUrl: string): { label: str
   if (short && /\binvert(ir|ir en miami)?\b/.test(t)) {
     return {
       label: "Invertir desde el exterior (INVERTIR)",
+      keyword: "INVERTIR",
       message:
         `¡Hola! 🌎 Aquí tiene los proyectos de preconstrucción que presento, con precios y planes de pago:\n${BASE}/proyectos\n\n` +
         `Le acompaño en español a comprar desde su país, sin viajar. Si quiere, revisamos su caso en una llamada de 20 minutos: ${bookUrl}`,

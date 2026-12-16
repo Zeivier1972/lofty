@@ -36,6 +36,12 @@ export interface LeadData {
   /** Skip the automatic AI (VAPI) call. For people saved by hand from a chat
    *  (e.g. via Muse) who never filled in a form agreeing to be called. */
   skipCall?: boolean
+  /** Text the lead only if they ticked the SMS consent box (smsConsent).
+   *  For our own web forms, where the box is optional. */
+  smsOnlyWithConsent?: boolean
+  /** Wants to sell, not buy: no default buyer search or listing alerts, the
+   *  welcome talks about selling, and the address/value go on the record. */
+  seller?: { address?: string; estimatedValue?: number | null }
   /**
    * Browser signals for the Facebook Lead event, from capiSignalsFromRequest.
    * Optional: a lead that arrives from a webhook or an import has no browser
@@ -132,7 +138,8 @@ export async function applyTagAndEnroll(contactId: string, tagName: string): Pro
 }
 
 export async function ingestLead(data: LeadData): Promise<{ contactId: string; isNew: boolean }> {
-  const { firstName, lastName, email, phone, source, campaign, budget, location, bedroomsMin, propertyType, message, notes, smsConsent, facebookLeadId, tags, eventDay, capi, skipWelcome, rental, skipCall } = data
+  const { firstName, lastName, email, phone, source, campaign, budget, location, bedroomsMin, propertyType, message, notes, smsConsent, facebookLeadId, tags, eventDay, capi, skipWelcome, rental, skipCall, smsOnlyWithConsent, seller } = data
+  const noBuyerSearch = !!rental || !!seller
 
   const phoneDigits = phone ? phone.replace(/\D/g, "").slice(-10) : null
 
@@ -157,8 +164,10 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
         ...(phone && !existing.phone && { phone }),
         ...(smsConsent && { smsTCPAConsent: true, smsTCPAConsentDate: new Date(), smsTCPAConsentMethod: source.toLowerCase() }),
         ...(facebookLeadId && { facebookLeadId }),
-        ...(budget && { buyerBudgetMax: budget }),
-        ...(location && { buyerLocation: location }),
+        ...(!seller && budget && { buyerBudgetMax: budget }),
+        ...(!seller && location && { buyerLocation: location }),
+        ...(seller?.address && !existing.sellerAddress && { sellerAddress: seller.address }),
+        ...(seller?.estimatedValue && !existing.sellerEstimatedValue && { sellerEstimatedValue: seller.estimatedValue }),
         ...(bedroomsMin && { buyerBedroomsMin: bedroomsMin }),
         ...(propertyType && { buyerPropertyType: propertyType }),
       },
@@ -248,7 +257,8 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       smsTCPAConsentDate: smsConsent ? new Date() : undefined,
       smsTCPAConsentMethod: smsConsent ? source.toLowerCase() : undefined,
       facebookLeadId: facebookLeadId || undefined,
-      ...(rental ? {} : {
+      ...(seller ? { sellerAddress: seller.address || undefined, sellerEstimatedValue: seller.estimatedValue || undefined } : {}),
+      ...(noBuyerSearch ? {} : {
         buyerBudgetMin: budget ? undefined : 400000,
         buyerBudgetMax: budget || 650000,
         buyerLocation: location || "Miami, Homestead",
@@ -261,7 +271,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
 
   // Kick off their first property alert right away (fire-and-forget) so the
   // lead hears from Sofia with real matching listings, not just a welcome.
-  if (!rental) import("@/lib/trigger-match-alert")
+  if (!noBuyerSearch) import("@/lib/trigger-match-alert")
     .then(m => m.triggerMatchAlert(contact.id))
     .then(r => console.log(`[INGEST] First match alert for ${contact.id}: sent=${r?.sent}`))
     .catch(e => console.error("[INGEST] First match alert failed:", e))
@@ -297,7 +307,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
   // that campaign's plan through the tag; the generic first-time-buyer plan
   // on top sent investors content for a different audience.
   const hasCampaignTags = (tags || []).some(t => t && t.trim() && !isLabelTag(t))
-  if (!isInternational && !hasCampaignTags) {
+  if (!isInternational && !hasCampaignTags && !seller) {
     prisma.smartPlan.findFirst({ where: { name: { contains: "Compradores de Primera Vez" } } })
       .then(async plan => {
         if (!plan) return
@@ -385,7 +395,8 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
   const bookingUrl = (cfg as any)?.calendlyUrl || `${process.env.NEXT_PUBLIC_APP_URL}/book`
   const realtorPhone = cfg?.realtorPhone || "305-283-0872"
 
-  if (phone && autoSMS && !skipWelcome) {
+  const textOk = !smsOnlyWithConsent || !!smsConsent
+  if (phone && autoSMS && !skipWelcome && textOk) {
     const toPhone = phone.startsWith("+") ? phone : `+1${phoneDigits}`
     const isInvestor = tags?.some(t => t.toLowerCase().includes("inversionista") || t.toLowerCase().includes("investor"))
     const waNumber = process.env.TWILIO_WHATSAPP_NUMBER
@@ -468,7 +479,7 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
       }
     } else {
       // Regular leads → SMS
-      const interest = rental ? `rentas en ${area}` : propertyType === "PRE_CONSTRUCTION" || (campaign || "").toLowerCase().includes("pre")
+      const interest = seller ? "vender tu propiedad" : rental ? `rentas en ${area}` : propertyType === "PRE_CONSTRUCTION" || (campaign || "").toLowerCase().includes("pre")
         ? "preconstruccion"
         : propertyType ? `${propertyType.toLowerCase().replace("_", " ")} en Miami` : "propiedades en Miami"
       const smsBody = `Hola ${firstName}, soy Sofia de Catherine Gomez Realtor. Gracias por solicitar informacion sobre ${interest}. Hablamos? Agenda: ${bookingUrl}`
@@ -486,12 +497,12 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
         .catch(e => console.error("[INGEST] SMS failed:", e))
     }
   } else {
-    console.log(`[INGEST] SMS skipped — phone=${!!phone} autoSMS=${autoSMS}`)
+    console.log(`[INGEST] SMS skipped — phone=${!!phone} autoSMS=${autoSMS} consentOk=${textOk}`)
   }
 
   if (email && autoEmail && !skipWelcome) {
     const subject = `Hola ${firstName}! Catherine Gomez Realtor está aquí para ayudarte 🏠`
-    const html = `<p>Hola ${firstName},</p><p>Gracias por tu interés en propiedades en <strong>${area}</strong>. Soy Sofía, la asistente virtual de <strong>Catherine Gomez Realtor</strong>.</p><p>Catherine tiene más de 20 años de experiencia en Miami y habla español. Estamos listos para ayudarte a encontrar tu hogar ideal.</p><p><a href="${bookingUrl}" style="background:#4F46E5;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block;margin:12px 0">Agendar cita gratis con Catherine →</a></p><p>O llámanos al <strong>${realtorPhone}</strong></p>`
+    const html = `<p>Hola ${firstName},</p><p>Gracias por tu interés en ${seller ? "vender tu propiedad" : `propiedades en <strong>${area}</strong>`}. Soy Sofía, la asistente virtual de <strong>Catherine Gomez Realtor</strong>.</p><p>Catherine tiene más de 20 años de experiencia en Miami y habla español. Estamos listos para ayudarte a encontrar tu hogar ideal.</p><p><a href="${bookingUrl}" style="background:#4F46E5;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block;margin:12px 0">Agendar cita gratis con Catherine →</a></p><p>O llámanos al <strong>${realtorPhone}</strong></p>`
     const fromAddress = process.env.RESEND_FROM || "Sofia <sofia@catherinegomezrealtor.com>"
     sendEmail({ to: email, subject, html, text: `Hola ${firstName}! Catherine Gomez Realtor está aquí para ayudarte. Agenda aquí: ${bookingUrl} · Tel: ${realtorPhone}` })
       .then(() => {

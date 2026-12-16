@@ -20,7 +20,7 @@ import {
 } from "@/lib/facebook"
 import { ingestLead, enrollContactInPlanByName } from "@/lib/lead-ingest"
 import { detectProject, projectReply, type Project } from "@/lib/projects"
-import { handleCommentKeyword, handleOtherComment, postContextFor } from "@/lib/comment-keywords"
+import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, keywordTopic, topicGreeting } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
 import { getFacebookPostMessage, getFormName, getLeadAdInfo, describeLeadAd } from "@/lib/facebook"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
@@ -293,17 +293,24 @@ export async function POST(req: Request) {
         // Skip comments posted by the page itself (prevents processing bot's own replies)
         if (commenterId === pageId) continue
 
-        // Auto-Pilot keywords ("Comenta DOMUS / CASA") get their link right away,
-        // without the name/email/phone sign-up. Skipped if Sofía is paused for them.
+        // Auto-Pilot keywords ("Comenta DOMUS / CASA"): someone who is already a
+        // lead gets the link right away; anyone else goes through the sign-up
+        // below (name → email → phone) and gets the link at the end.
+        // Skipped if Sofía is paused for them.
         const pausedCommenter = await prisma.contact.findFirst({ where: { facebookPsid: commenterId, sofiaPausedAt: { not: null } }, select: { id: true } })
-        if (!pausedCommenter && await handleCommentKeyword({
-          platform: "Facebook",
-          userKey: commenterId,
-          who: val.from?.name || "Alguien",
-          text: commentText,
-          sendPrivate: msg => privateReplyToComment(commentId, msg),
-          replyPublic: msg => postPublicCommentReply(commentId, msg),
-        })) continue
+        let topic: { label: string; keyword: string } | null = null
+        if (!pausedCommenter) {
+          const kw = await handleCommentKeyword({
+            platform: "Facebook",
+            userKey: commenterId,
+            who: val.from?.name || "Alguien",
+            text: commentText,
+            sendPrivate: msg => privateReplyToComment(commentId, msg),
+            replyPublic: msg => postPublicCommentReply(commentId, msg),
+          })
+          if (kw && kw.kind === "sent") continue
+          if (kw && kw.kind === "signup") topic = kw
+        }
 
         // Accent-insensitive normalize for matching
         const normFb = (s: string) => s.toLowerCase()
@@ -323,7 +330,7 @@ export async function POST(req: Request) {
           .split(",").map((k: string) => k.trim().toLowerCase()).filter(Boolean)
         const matchesGeneral = generalKeywords.some(k => t.includes(normFb(k)))
 
-        if (!matchedCampaign && !matchesGeneral) {
+        if (!topic && !matchedCampaign && !matchesGeneral) {
           // No keyword: Sofía still answers (question → DM, praise → thanks).
           if (!pausedCommenter) {
             await handleOtherComment({
@@ -340,9 +347,11 @@ export async function POST(req: Request) {
         }
 
         // Build topic-specific greeting: prefer campaign greeting, then magnet title, then generic
-        const leadKeyword = await detectKeyword(commentText).catch(() => null)
+        const leadKeyword = topic ? null : await detectKeyword(commentText).catch(() => null)
         let greeting: string
-        if (matchedCampaign?.greeting) {
+        if (topic) {
+          greeting = topicGreeting(topic.label)
+        } else if (matchedCampaign?.greeting) {
           greeting = matchedCampaign.greeting
         } else if (leadKeyword && leadKeyword !== "LISTO") {
           const magnet = await prisma.leadMagnet.findUnique({ where: { keyword: leadKeyword } })
@@ -352,7 +361,7 @@ export async function POST(req: Request) {
           greeting = `¡Hola! 🏠 Vi tu comentario y quiero enviarte más información. Solo necesito un par de datos rápidos. ¿Cuál es tu nombre?`
         }
 
-        const fbCampaignKeyword = leadKeyword || matchedCampaign?.keyword || null
+        const fbCampaignKeyword = topic?.keyword || leadKeyword || matchedCampaign?.keyword || null
 
         try {
           console.log(`[FB bot] Comment from ${commenterId}: "${commentText.slice(0, 50)}" — campaign: ${matchedCampaign?.keyword || "none"}, general: ${matchesGeneral}`)
@@ -364,10 +373,15 @@ export async function POST(req: Request) {
           // If person already has a conversation, reply contextually but don't restart
           if (existing) {
             if (existing.state === "OPTED_OUT") continue
+            // Mid sign-up and now asking for a keyword topic: that is what they
+            // get once they finish.
+            if (topic && existing.state.startsWith("ASKED_") && existing.campaignKeyword !== topic.keyword) {
+              await prisma.facebookBotConversation.update({ where: { psid: commenterId }, data: { campaignKeyword: topic.keyword } }).catch(() => {})
+            }
             // Already-completed lead commented a KEYWORD → re-send that PDF (not
             // just a generic "we have your info" nudge). Their info is captured,
             // so they get the guide straight away.
-            const reKw = matchedCampaign?.keyword || fbCampaignKeyword
+            const reKw = topic ? null : matchedCampaign?.keyword || fbCampaignKeyword
             if (existing.state === "COMPLETE" && reKw) {
               const magnet = await prisma.leadMagnet.findUnique({ where: { keyword: reKw } }).catch(() => null)
               const campaign = matchedCampaign || await prisma.facebookBotCampaign.findUnique({ where: { keyword: reKw } }).catch(() => null)
@@ -498,18 +512,37 @@ export async function POST(req: Request) {
         }
       }
 
-      // A DM that names one of our projects ("me interesa House of Wellness")
-      // gets that project's page right away — never the sign-up questions
-      // (name → email → phone) about something they already told us.
+      // A DM that names one of our projects ("me interesa House of Wellness").
+      // Existing leads get the project's page right away. Anyone else gives
+      // name → email → phone first and gets the page at the end.
       const project = detectProject(text)
+      const knownLead = project ? await isKnownSocialLead("Facebook", psid) : false
 
       // Check if this PSID has an active bot conversation
       let convo = await prisma.facebookBotConversation.findUnique({ where: { psid } })
       if (project && convo && convo.state.startsWith("ASKED_")) {
-        // Mid sign-up and they asked about a project instead of answering:
-        // drop the questionnaire and answer them (handled as a regular DM below).
-        await prisma.facebookBotConversation.delete({ where: { psid } }).catch(() => {})
-        convo = null
+        if (knownLead) {
+          // Already a lead: drop the questionnaire and answer them (handled as
+          // a regular DM below).
+          await prisma.facebookBotConversation.delete({ where: { psid } }).catch(() => {})
+          convo = null
+        } else if (botConfig?.isEnabled) {
+          // Mid sign-up: the project becomes what they receive at the end, and
+          // the pending question is asked again.
+          await prisma.facebookMessage.create({
+            data: { psid, pageId, body: text, direction: "INBOUND", status: "RECEIVED", messageId: fbMid, contactId: convo.contactId || undefined },
+          }).catch(() => {})
+          const t = await keywordTopic(text)
+          if (t) await prisma.facebookBotConversation.update({ where: { psid }, data: { campaignKeyword: t.keyword } }).catch(() => {})
+          const first = convo.firstName?.split(" ")[0] || ""
+          const question = convo.state === "ASKED_NAME"
+            ? "¿Cuál es tu nombre completo?"
+            : convo.state === "ASKED_EMAIL"
+              ? botConfig.msgAskEmail.replace("{name}", first)
+              : botConfig.msgAskPhone.replace("{name}", first)
+          await sendFacebookMessage(psid, `¡Claro! Te envío la información de ${project.name} en cuanto termines este paso 😊\n\n${question}`)
+          continue
+        }
       }
 
       if (botConfig?.isEnabled && convo) {
@@ -651,7 +684,7 @@ export async function POST(req: Request) {
             email: convo.email || undefined,
             phone,
             source: "FACEBOOK",
-            campaign: convo.intent ? `Facebook Bot — ${convo.intent.replace(/_/g, " ")}` : "Facebook Bot",
+            campaign: convo.intent ? `Facebook Bot — ${convo.intent.replace(/_/g, " ")}` : convo.campaignKeyword ? `Facebook Bot — ${convo.campaignKeyword}` : "Facebook Bot",
             notes: `FB Comment Bot · PSID: ${psid}${convo.intent ? ` | Interés: ${convo.intent.replace(/_/g, " ")}` : ""}`,
             smsConsent: true,
             // Already thanked (and sent the guide) in this DM thread.
@@ -700,8 +733,12 @@ export async function POST(req: Request) {
             .replace("{website}", botConfig.websiteUrl || "")
           await sendFacebookMessage(psid, thankYou)
 
-          // Deliver guide/PDF — single path to avoid duplicates
-          if (convo.campaignKeyword) {
+          // Deliver what they asked for: an Auto-Pilot topic (PARKSIDE, CASA…)
+          // gets its page; otherwise the guide/PDF — single path to avoid duplicates.
+          const topicReply = convo.campaignKeyword ? await keywordTopic(convo.campaignKeyword) : null
+          if (topicReply) {
+            await sendFacebookMessage(psid, topicReply.message)
+          } else if (convo.campaignKeyword) {
             const lmKeyword = await detectKeyword(convo.campaignKeyword).catch(() => null)
             if (lmKeyword) {
               // LeadMagnet guide: send link via FB DM directly, SMS + email via deliverLeadMagnet
@@ -802,10 +839,12 @@ export async function POST(req: Request) {
         // already have their details, so never start the name-asking bot on it.
         const formFollowup = isFormFollowup(text)
 
-        if (botOn && !convo && !formFollowup && !project && (matchedCampaign || matchesGeneral)) {
+        const dmTopic = project && !knownLead ? await keywordTopic(text) : null
+        if (botOn && !convo && !formFollowup && (dmTopic || (!project && (matchedCampaign || matchesGeneral)))) {
           const fbProfile = await getFacebookUserProfile(psid).catch(() => null)
           const g = greetingFor(
-            matchedCampaign?.greeting
+            (dmTopic ? topicGreeting(dmTopic.label) : null)
+              || matchedCampaign?.greeting
               || `¡Hola! 🏠 Quiero enviarte más información. Solo necesito un par de datos rápidos. ¿Cuál es tu nombre?`,
             usableName([fbProfile?.firstName, fbProfile?.lastName].filter(Boolean).join(" ")),
           )
@@ -816,7 +855,7 @@ export async function POST(req: Request) {
               pageId,
               state: g.state,
               firstName: g.firstName,
-              campaignKeyword: matchedCampaign?.keyword || null,
+              campaignKeyword: dmTopic?.keyword || matchedCampaign?.keyword || null,
             },
           })
           // Ring the bell — someone started the Facebook bot by DM.
@@ -824,7 +863,7 @@ export async function POST(req: Request) {
             data: {
               type: "BOT_STARTED",
               title: `Nuevo interesado en Facebook por mensaje`,
-              body: `Escribió "${(matchedCampaign?.keyword || text || "").slice(0, 40)}" y empezó el registro. Esperando su nombre — si se detiene, búscalo en Facebook y ayúdale a completar.`,
+              body: `Escribió "${(dmTopic?.keyword || matchedCampaign?.keyword || text || "").slice(0, 40)}" y empezó el registro. Esperando su nombre — si se detiene, búscalo en Facebook y ayúdale a completar.`,
               priority: "MEDIUM",
             },
           }).catch(() => {})
