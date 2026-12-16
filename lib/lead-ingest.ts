@@ -271,7 +271,10 @@ export async function ingestLead(data: LeadData): Promise<{ contactId: string; i
 
   // Kick off their first property alert right away (fire-and-forget) so the
   // lead hears from Sofia with real matching listings, not just a welcome.
-  if (!noBuyerSearch) import("@/lib/trigger-match-alert")
+  // Event leads (Colombia events) and Eventbrite ticket holders came for the
+  // event, not for Miami/Homestead listings at a default budget — no alert.
+  const eventLead = source === "EVENTBRITE" || (tags || []).some(t => !!findEventByTag(t))
+  if (!noBuyerSearch && !eventLead) import("@/lib/trigger-match-alert")
     .then(m => m.triggerMatchAlert(contact.id))
     .then(r => console.log(`[INGEST] First match alert for ${contact.id}: sent=${r?.sent}`))
     .catch(e => console.error("[INGEST] First match alert failed:", e))
