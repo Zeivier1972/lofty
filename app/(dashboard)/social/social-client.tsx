@@ -8,11 +8,14 @@ import {
   BarChart3, Pencil, Trash2, Calendar, Globe,
   TrendingUp, FileText, DollarSign, Home, Users,
   RefreshCw, ExternalLink, AlertCircle,
+  KeyRound,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import HelpPanel from "@/components/help-panel"
 import PilotVideo from "./pilot-video"
 import TikTokPublishDialog from "./tiktok-publish-dialog"
+import InstagramBotClient from "../instagram-bot/instagram-bot-client"
+import FacebookBotClient from "../facebook-bot/facebook-bot-client"
 import CommentsTab from "./comments-tab"
 
 interface SocialAccount {
@@ -83,7 +86,8 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
   const [posts, setPosts] = useState<SocialPost[]>(initialPosts)
   // TikTok posts are published from their own screen (TikTok's Direct Post rules).
   const [tiktokPost, setTiktokPost] = useState<SocialPost | null>(null)
-  const [activeTab, setActiveTab] = useState<"composer" | "calendar" | "analytics" | "accounts" | "blog" | "comments">("composer")
+  const [activeTab, setActiveTab] = useState<"composer" | "calendar" | "analytics" | "accounts" | "blog" | "comments" | "keywords">("composer")
+  const [botPlatform, setBotPlatform] = useState<"instagram" | "facebook">("instagram")
   const [autoPilotEnabled, setAutoPilotEnabled] = useState(false)
   const [videoEnabled, setVideoEnabled] = useState(true)
   const [autoPilotLoading, setAutoPilotLoading] = useState(false)
@@ -242,6 +246,9 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
       setActiveTab("accounts")
     } else if (tab === "comments") {
       setActiveTab("comments")
+    } else if (tab === "keywords") {
+      setActiveTab("keywords")
+      if (params.get("bot") === "facebook") setBotPlatform("facebook")
     }
   }, [])
 
@@ -425,6 +432,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
             { id: "blog", label: "Share Blog", icon: FileText },
             { id: "calendar", label: "Scheduled", icon: Calendar },
             { id: "comments", label: "Comentarios", icon: MessageCircle },
+            { id: "keywords", label: "Palabras clave", icon: KeyRound },
             { id: "analytics", label: "Analytics", icon: BarChart3 },
             { id: "accounts", label: "Accounts", icon: Settings },
           ].map(tab => (
@@ -1244,6 +1252,26 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
 
         {/* ── Blog Share Tab ─────────────────────────────────────────────── */}
         {activeTab === "comments" && <CommentsTab />}
+
+        {activeTab === "keywords" && (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              {(["instagram", "facebook"] as const).map(p => (
+                <button
+                  key={p}
+                  onClick={() => setBotPlatform(p)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-sm font-medium border",
+                    botPlatform === p ? "bg-lofty-600 text-white border-lofty-600" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  )}
+                >
+                  {p === "instagram" ? "Instagram" : "Facebook"}
+                </button>
+              ))}
+            </div>
+            {botPlatform === "instagram" ? <InstagramBotClient embedded /> : <FacebookBotClient embedded />}
+          </div>
+        )}
 
         {activeTab === "blog" && (
           <div className="space-y-4">

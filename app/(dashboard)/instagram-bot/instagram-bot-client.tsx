@@ -12,7 +12,7 @@ import HelpPanel from "@/components/help-panel"
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || ""
 
-export default function InstagramBotClient() {
+export default function InstagramBotClient({ embedded = false }: { embedded?: boolean } = {}) {
   const { toast } = useToast()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -156,7 +156,7 @@ export default function InstagramBotClient() {
   if (loading) return <div className="p-8 text-center text-gray-400">Cargando...</div>
 
   return (
-    <div className="p-6 space-y-6 max-w-4xl animate-fade-in">
+    <div className={embedded ? "space-y-6 max-w-4xl" : "p-6 space-y-6 max-w-4xl animate-fade-in"}>
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -164,7 +164,7 @@ export default function InstagramBotClient() {
             <Instagram className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Instagram Lead Bot</h1>
+            {embedded ? <h2 className="text-xl font-bold text-gray-900">Instagram Lead Bot</h2> : <h1 className="text-2xl font-bold text-gray-900">Instagram Lead Bot</h1>}
             <p className="text-sm text-gray-500">Captura leads automáticamente desde comentarios y DMs</p>
           </div>
         </div>
