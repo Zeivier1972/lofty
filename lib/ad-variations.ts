@@ -12,7 +12,7 @@ import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import { buildAttributionReport } from "@/lib/attribution-report"
 import { brandBlock } from "@/lib/brand"
 import { getMetaAdInsights, rankAds, type MetaAdResult } from "@/lib/meta-ad-insights"
-import { getCompetitorAds, competitorBlock, type CompetitorAd } from "@/lib/meta-ad-library"
+import { getCompetitorAds, competitorBlock, competitorTerms, diverseAds, type CompetitorAd } from "@/lib/meta-ad-library"
 import { keywordsFor, keywordBlock, type KeywordTrend } from "@/lib/buyer-keywords"
 
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
@@ -49,6 +49,8 @@ export type AdInput = {
   goal?: string | null
   /** Competitor ads Catherine pasted from the Ad Library (optional). */
   competitorText?: string | null
+  /** Search the Ad Library again instead of using the 12-hour cache. */
+  freshCompetitors?: boolean
 }
 
 /** What has worked before, in a few lines the model can learn from. */
@@ -132,7 +134,7 @@ export async function generateAdVariations(input: AdInput): Promise<{
   const f = facts(input)
   const [perf, comp] = await Promise.all([
     performanceContext(),
-    getCompetitorAds().catch((e): { ads: CompetitorAd[]; error?: string } => ({ ads: [], error: (e as Error).message })),
+    getCompetitorAds(competitorTerms(`${f.name}\n${f.text}`, input.language), !!input.freshCompetitors).catch((e): { ads: CompetitorAd[]; error?: string } => ({ ads: [], error: (e as Error).message })),
   ])
   const pasted = (input.competitorText || "").trim().slice(0, 4000)
   const compText = [
@@ -214,6 +216,6 @@ Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","des
       keywords: keywords.length,
     },
     keywords,
-    competitors: comp.ads.slice(0, 8).map(a => ({ page: a.page, daysRunning: a.daysRunning, text: a.text.slice(0, 300), snapshotUrl: a.snapshotUrl })),
+    competitors: diverseAds(comp.ads).slice(0, 8).map(a => ({ page: a.page, daysRunning: a.daysRunning, text: a.text.slice(0, 300), snapshotUrl: a.snapshotUrl })),
   }
 }

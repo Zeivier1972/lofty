@@ -88,13 +88,13 @@ export default function AdStudioClient() {
 
   const project = projects.find(p => p.href === projectHref) || null
 
-  async function generate() {
+  async function generate(freshCompetitors = false) {
     setLoading(true); setError(""); setSaved({}); setImgErr({})
     try {
       const r = await fetch("/api/ads/variations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectHref: projectHref || null, custom, audience, language, count, goal, competitorText }),
+        body: JSON.stringify({ projectHref: projectHref || null, custom, audience, language, count, goal, competitorText, freshCompetitors }),
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || "Error")
@@ -253,7 +253,7 @@ export default function AdStudioClient() {
         </details>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={generate} disabled={loading}
+          <button onClick={() => generate()} disabled={loading}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-lofty-600 hover:bg-lofty-700 text-white text-sm font-medium disabled:opacity-60">
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             {loading ? "Generando… (unos 30 segundos)" : "Generar variaciones"}
@@ -317,6 +317,13 @@ export default function AdStudioClient() {
                   </li>
                 ))}
               </ul>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => generate(true)} disabled={loading}
+                  className="text-xs px-3 py-1.5 rounded-lg border border-lofty-600 text-lofty-700 hover:bg-lofty-50 disabled:opacity-50">
+                  {loading ? "Buscando…" : "Buscar competencia de nuevo y regenerar"}
+                </button>
+                <span className="text-xs text-gray-500">La lista se guarda 12 horas; este botón busca otra vez en la Biblioteca de anuncios de Meta.</span>
+              </div>
             </details>
           )}
 
