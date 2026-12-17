@@ -343,7 +343,7 @@ export default function AdvisorClient({ contacts, allTags = [] }: Props) {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
         <div className="bg-white border-b px-6 py-4">
-          <h1 className="text-lg font-bold text-gray-900">Investment Projects Advisor — Miami</h1>
+          <h1 className="text-lg font-bold text-gray-900">Asesor de inversión — Miami</h1>
           <p className="text-sm text-gray-500">Pre-construction · ROI analysis · Colombian investor strategy</p>
         </div>
 

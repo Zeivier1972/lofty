@@ -109,7 +109,7 @@ export default function TasksClient({ tasks: initialTasks, counts, filters }: Ta
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Tasks</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Tareas</h1>
           <p className="text-gray-500 text-sm mt-0.5">{pendingCount} pending · {completedCount} completed</p>
         </div>
         <div className="flex items-center gap-2">

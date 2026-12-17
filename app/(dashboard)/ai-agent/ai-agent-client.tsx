@@ -228,7 +228,7 @@ export default function AIAgentClient({
             </div>
             <div>
               <div className="flex items-center gap-2 mb-0.5">
-                <h1 className="text-2xl font-bold">{config.agentName} — AI CRM</h1>
+                <h1 className="text-2xl font-bold">{config.agentName} — Asistente IA</h1>
                 <span className="flex items-center gap-1 bg-green-400/30 text-green-100 border border-green-300/40 px-2 py-0.5 rounded-full text-xs font-semibold">
                   <span className="w-1.5 h-1.5 bg-green-300 rounded-full animate-pulse" />
                   Activa

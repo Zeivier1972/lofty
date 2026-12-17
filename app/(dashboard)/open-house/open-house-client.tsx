@@ -108,7 +108,7 @@ export default function OpenHouseClient({ openHouses: initial, properties }: Pro
       {/* Header */}
       <div className="bg-white border-b px-6 py-4 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Open House Manager</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Open House</h1>
           <p className="text-sm text-gray-500 mt-0.5">Digital sign-in, visitor tracking, AI follow-up</p>
         </div>
         <button

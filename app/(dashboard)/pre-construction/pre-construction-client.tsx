@@ -401,7 +401,7 @@ export default function PreConstructionClient({ initialProjects, scrapedCommunit
       <div className="bg-white border-b px-6 py-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Pre-Construction Projects</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Proyectos de preconstrucción</h1>
             <p className="text-sm text-gray-500 mt-0.5">Investment properties available for Colombian and Latin American buyers</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">

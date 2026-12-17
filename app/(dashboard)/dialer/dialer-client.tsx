@@ -912,7 +912,7 @@ export default function DialerClient({ contacts, sessions: initialSessions, pipe
       {/* Header */}
       <div className="bg-white border-b px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-gray-900">Power Dialer</h1>
+          <h1 className="text-xl md:text-2xl font-bold text-gray-900">Marcador</h1>
           <p className="text-sm text-gray-500 mt-0.5">
             <span className="hidden md:inline">Multi-contact calling session management</span>
             {deviceReady && <span className="ml-2 text-green-600 font-medium">· 🎧 Browser phone ready</span>}

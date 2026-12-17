@@ -105,7 +105,7 @@ export default function PropertiesClient({ properties, total, filters }: Propert
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Properties</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Propiedades</h1>
           <p className="text-gray-500 text-sm mt-0.5">{total} properties in your database</p>
         </div>
         <Button size="sm" className="bg-lofty-600 hover:bg-lofty-700 gap-2" onClick={() => setShowAdd(true)}>

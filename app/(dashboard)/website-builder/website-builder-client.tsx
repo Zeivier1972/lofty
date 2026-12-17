@@ -343,7 +343,7 @@ export default function WebsiteBuilderClient({ config: initialConfig }: { config
       <div className="w-56 flex-shrink-0 border-r border-gray-200 bg-white flex flex-col">
         <div className="p-4 border-b">
           <div className="flex items-center gap-2">
-            <h1 className="text-base font-bold text-gray-900">Website Builder</h1>
+            <h1 className="text-base font-bold text-gray-900">Editor del sitio web</h1>
             <HelpPanel section="website-builder" />
           </div>
           <p className="text-xs text-gray-400 mt-0.5">Your public website</p>
