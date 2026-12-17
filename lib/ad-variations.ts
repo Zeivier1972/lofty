@@ -13,6 +13,7 @@ import { buildAttributionReport } from "@/lib/attribution-report"
 import { brandBlock } from "@/lib/brand"
 import { getMetaAdInsights, rankAds, type MetaAdResult } from "@/lib/meta-ad-insights"
 import { getCompetitorAds, competitorBlock, type CompetitorAd } from "@/lib/meta-ad-library"
+import { keywordsFor, keywordBlock, type KeywordTrend } from "@/lib/buyer-keywords"
 
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -124,8 +125,9 @@ export async function generateAdVariations(input: AdInput): Promise<{
   variations: AdVariation[]
   link: string
   name: string
-  basedOn: { posts: number; campaigns: number; metaAds: number; metaError: string | null; competitors: number; competitorError: string | null; pasted: boolean }
+  basedOn: { posts: number; campaigns: number; metaAds: number; metaError: string | null; competitors: number; competitorError: string | null; pasted: boolean; keywords: number }
   competitors: CompetitorSummary[]
+  keywords: KeywordTrend[]
 }> {
   const f = facts(input)
   const [perf, comp] = await Promise.all([
@@ -137,6 +139,8 @@ export async function generateAdVariations(input: AdInput): Promise<{
     competitorBlock(comp.ads),
     pasted ? `ANUNCIOS DE LA COMPETENCIA QUE CATHERINE COPIÓ DE LA BIBLIOTECA DE ANUNCIOS:\n${pasted}` : "",
   ].filter(Boolean).join("\n\n")
+  const keywords = keywordsFor(input.audience, input.language)
+  const kwText = keywordBlock(keywords)
   const brand = await brandBlock().catch(() => "")
   const count = Math.max(4, Math.min(20, Math.round(input.count || 12)))
   const audience = AD_AUDIENCES[input.audience] || AD_AUDIENCES.international
@@ -166,9 +170,15 @@ COMPETENCIA (si hay sección COMPETENCIA):
 - NUNCA copies su texto, frases, nombres de marca, de edificios ni de agentes. Ningún precio, cifra ni promesa de la competencia: los datos salen SOLO de DATOS.
 - Cuando una variación se inspire en un patrón de la competencia, dilo en why (p. ej. "patrón de pregunta directa que usan 3 anuncios de la competencia con 60+ días").
 
+BÚSQUEDAS EN GOOGLE (si hay sección BÚSQUEDAS):
+- Son las frases exactas que este público escribe en Google, con su volumen mensual (estimación de Google). Úsalas para hablar con las palabras del comprador: al menos la mitad de las variaciones deben llevar una de estas frases (o una forma natural de ella) en el hook o el headline.
+- Prioriza las de más volumen y las marcadas SUBIENDO: es lo que más gente está buscando en estas semanas.
+- Escríbelas de forma natural, nunca una lista de palabras clave ni dos frases forzadas en la misma oración. Solo si encajan con los DATOS (no hables de "casas" si el proyecto son condos, ni de Orlando si es Miami).
+- Cuando una variación use una búsqueda, dilo en why (p. ej. "usa 'condos en miami', 4,400 búsquedas/mes, subiendo en enero").
+
 Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","description","cta","imageIdea","score","why"}]}`
 
-  const user = `DATOS:\n${f.text}\n\nEnlace del anuncio: ${f.link}\n${input.goal ? `Objetivo de Catherine: ${input.goal}\n` : ""}\nRESULTADOS:\n${perf.text || "(todavía no hay resultados guardados en el CRM)"}${compText ? `\n\nCOMPETENCIA:\n${compText}` : ""}`
+  const user = `DATOS:\n${f.text}\n\nEnlace del anuncio: ${f.link}\n${input.goal ? `Objetivo de Catherine: ${input.goal}\n` : ""}\nRESULTADOS:\n${perf.text || "(todavía no hay resultados guardados en el CRM)"}${compText ? `\n\nCOMPETENCIA:\n${compText}` : ""}${kwText ? `\n\nBÚSQUEDAS:\n${kwText}` : ""}`
 
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || "" })
   const r = await client.chat.completions.create({
@@ -201,7 +211,9 @@ Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","des
       competitors: comp.ads.length,
       competitorError: comp.ads.length ? null : comp.error ?? null,
       pasted: !!pasted,
+      keywords: keywords.length,
     },
+    keywords,
     competitors: comp.ads.slice(0, 8).map(a => ({ page: a.page, daysRunning: a.daysRunning, text: a.text.slice(0, 300), snapshotUrl: a.snapshotUrl })),
   }
 }

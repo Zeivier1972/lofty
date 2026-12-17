@@ -10,7 +10,7 @@ type Variation = {
   angle: string; hook: string; primaryText: string; headline: string; description: string
   cta: string; imageIdea: string; score: number; why: string
 }
-type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds?: number; metaError?: string | null; competitors?: number; competitorError?: string | null; pasted?: boolean }; competitors?: { page: string; daysRunning: number; text: string; snapshotUrl: string }[] }
+type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds?: number; metaError?: string | null; competitors?: number; competitorError?: string | null; pasted?: boolean; keywords?: number }; competitors?: { page: string; daysRunning: number; text: string; snapshotUrl: string }[]; keywords?: { phrase: string; volume: number; label: string; season: number; peakMonth: string }[] }
 
 const AUDIENCE_LABELS: Record<string, string> = {
   international: "Inversionistas de Latinoamérica",
@@ -283,6 +283,22 @@ export default function AdStudioClient() {
             </span>
           </div>
 
+          {!!result.keywords?.length && (
+            <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3">
+              <p className="mb-2 text-sm font-medium text-gray-800">
+                Búsquedas en Google que usó ({result.keywords.length})
+                <span className="ml-1 text-xs font-normal text-gray-500">· búsquedas al mes, estimación de Google Keyword Planner (dic. 2026)</span>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {result.keywords.map(k => (
+                  <span key={k.phrase} title={`Pico de búsquedas en ${k.peakMonth}`}
+                    className={`rounded-full px-2.5 py-1 text-xs ${k.label === "subiendo" ? "bg-green-50 text-green-800 ring-1 ring-green-200" : "bg-gray-100 text-gray-700"}`}>
+                    {k.phrase} · {k.volume.toLocaleString("en-US")}{k.label === "subiendo" ? " ↑" : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {!!result.competitors?.length && (
             <details className="bg-white rounded-xl border p-4">
               <summary className="cursor-pointer text-sm font-semibold text-gray-800">
