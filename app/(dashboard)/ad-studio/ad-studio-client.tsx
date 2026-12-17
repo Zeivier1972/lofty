@@ -10,7 +10,7 @@ type Variation = {
   angle: string; hook: string; primaryText: string; headline: string; description: string
   cta: string; imageIdea: string; score: number; why: string
 }
-type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number } }
+type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds?: number; metaError?: string | null } }
 
 const AUDIENCE_LABELS: Record<string, string> = {
   international: "Inversionistas de Latinoamérica",
@@ -252,7 +252,11 @@ export default function AdStudioClient() {
             <Info className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
             <span>
               <b>{result.name}.</b> Ordenadas de mayor a menor puntaje. El puntaje es una <b>estimación de la IA</b>, basada en
-              {" "}{result.basedOn.posts} publicaciones con buena interacción y {result.basedOn.campaigns} campañas con prospectos registradas en el CRM.
+              {" "}{result.basedOn.metaAds ? <><b>{result.basedOn.metaAds} anuncios reales de Meta</b> (costo por prospecto, clics y hook rate de los últimos 90 días), </> : null}
+              {result.basedOn.posts} publicaciones con buena interacción y {result.basedOn.campaigns} campañas con prospectos registradas en el CRM.
+              {!result.basedOn.metaAds && (
+                <> Todavía no se pudieron leer tus resultados de Meta{result.basedOn.metaError ? ` (${result.basedOn.metaError})` : ""}.</>
+              )}
               No garantiza resultados: la única forma de saberlo es probar 3–5 a la vez con poco presupuesto y quedarte con la que traiga prospectos más baratos.
               Al crear el anuncio en Meta, elige la categoría especial <b>Vivienda</b>.
             </span>
