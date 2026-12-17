@@ -38,7 +38,37 @@ const DEFAULT_TERMS = [
 // Catherine's own Page should not count as a competitor.
 const OWN_PAGE = /catherine\s*gomez/i
 
-let cache: { at: number; key: string; data: CompetitorAds } | null = null
+/** Areas we can tell from a project's facts, most specific first. */
+const AREAS: { re: RegExp; area: string; city: string }[] = [
+  { re: /brickell/i, area: "Brickell", city: "Miami" },
+  { re: /\bdoral\b/i, area: "Doral", city: "Miami" },
+  { re: /edgewater/i, area: "Edgewater", city: "Miami" },
+  { re: /wynwood/i, area: "Wynwood", city: "Miami" },
+  { re: /miami beach/i, area: "Miami Beach", city: "Miami" },
+  { re: /fort lauderdale/i, area: "Fort Lauderdale", city: "Fort Lauderdale" },
+  { re: /kissimmee/i, area: "Kissimmee", city: "Orlando" },
+  { re: /davenport|champions\s*gate/i, area: "Kissimmee", city: "Orlando" },
+  { re: /orlando/i, area: "Orlando", city: "Orlando" },
+  { re: /homestead/i, area: "Homestead", city: "Miami" },
+  { re: /miami/i, area: "Miami", city: "Miami" },
+]
+
+/**
+ * Ad Library searches that fit this project and language, so House of
+ * Wellness (Brickell) is compared with Brickell/Miami condo ads and an
+ * Orlando project with Orlando ads. Falls back to the general list.
+ */
+export function competitorTerms(projectText: string, language: "es" | "en"): string[] {
+  const hit = AREAS.find(a => a.re.test(projectText))
+  if (!hit) return DEFAULT_TERMS
+  const { area, city } = hit
+  const terms = language === "en"
+    ? [`${area} pre construction`, `${area} condos for sale`, `${city} condo investment`, `new construction ${city}`]
+    : [`preconstrucción ${area}`, `apartamentos en venta ${area}`, `invertir en ${city}`, `condos en ${city}`]
+  return Array.from(new Set(terms))
+}
+
+const cache = new Map<string, { at: number; data: CompetitorAds }>()
 const TTL = 12 * 3600_000
 
 function libraryToken(): string {
@@ -63,10 +93,11 @@ async function search(term: string, token: string): Promise<any[]> {
   return j.data || []
 }
 
-/** Active competitor housing ads, longest-running first. Cached 12h. */
-export async function getCompetitorAds(terms: string[] = DEFAULT_TERMS): Promise<CompetitorAds> {
+/** Active competitor housing ads, longest-running first. Cached 12h per search set unless `fresh`. */
+export async function getCompetitorAds(terms: string[] = DEFAULT_TERMS, fresh = false): Promise<CompetitorAds> {
   const key = terms.join("|")
-  if (cache && cache.key === key && Date.now() - cache.at < TTL) return cache.data
+  const hit = cache.get(key)
+  if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data
   const token = libraryToken()
   if (!token) return { ads: [], error: "Falta el token de Meta" }
 
@@ -102,15 +133,31 @@ export async function getCompetitorAds(terms: string[] = DEFAULT_TERMS): Promise
   ads.sort((a, b) => b.daysRunning - a.daysRunning)
   const data: CompetitorAds = ads.length ? { ads } : { ads, error: lastError || "Meta no devolvió anuncios para estas búsquedas" }
   // Don't cache a failure for 12h; a fixed token should work on the next try.
-  if (ads.length) cache = { at: Date.now(), key, data }
+  if (ads.length) cache.set(key, { at: Date.now(), data })
   return data
+}
+
+/**
+ * At most `perPage` ads per advertiser (longest-running kept), so one agency
+ * with many ads doesn't fill the whole list.
+ */
+export function diverseAds(ads: CompetitorAd[], perPage = 2): CompetitorAd[] {
+  const count = new Map<string, number>()
+  return ads.filter(a => {
+    const k = a.page.toLowerCase()
+    const n = count.get(k) || 0
+    if (n >= perPage) return false
+    count.set(k, n + 1)
+    return true
+  })
 }
 
 /** Lines for the AI prompt: the longest-running ads (likely profitable). */
 export function competitorBlock(ads: CompetitorAd[], max = 8): string {
   const clip = (s: string) => s.slice(0, 260)
-  const top = ads.filter(a => a.daysRunning >= 14).slice(0, max)
-  const list = top.length ? top : ads.slice(0, Math.min(4, max))
+  const varied = diverseAds(ads)
+  const top = varied.filter(a => a.daysRunning >= 14).slice(0, max)
+  const list = top.length ? top : varied.slice(0, Math.min(4, max))
   if (!list.length) return ""
   return [
     "ANUNCIOS DE LA COMPETENCIA ACTIVOS AHORA EN META (Biblioteca de anuncios; los que llevan más días corriendo suelen ser los rentables):",
