@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma"
 import LeadForm from "./lead-form"
 import BookingCalendar from "@/components/public/booking-calendar"
 import DepositCalculator, { type DepositStage } from "./deposit-calculator"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * Parkside Residences at Brickell — investment landing page for Colombian
@@ -309,6 +310,7 @@ export default async function ParksidePage() {
     <main className={`${display.variable} min-h-screen text-[#1E2B23]`} style={{ background: CREAM }}>
       {/* eslint-disable-next-line react/no-danger */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       {/* ---------------------------------------------------------- Hero */}
       <section className="relative flex min-h-[88vh] items-end">

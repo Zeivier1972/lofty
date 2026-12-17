@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma"
 import { searchReducedListings, fetchPrimaryPhotos, buildDisplayAddress } from "@/lib/bridge"
 import { SOFLA_CITIES, type SoflaCity } from "@/lib/sofla-cities"
 import SubscribeForm from "./subscribe-form"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * Shared body of /bajas-de-precio and /bajas-de-precio/[ciudad]: homes for
@@ -114,6 +115,7 @@ export default async function PriceDropsView({ city }: { city?: SoflaCity }) {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={pageUrl} />
 
       <header className="bg-gradient-to-b from-rose-900 to-rose-800 px-4 pb-20 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-4xl text-center">

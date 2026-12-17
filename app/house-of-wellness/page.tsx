@@ -6,6 +6,7 @@ import type { Metadata } from "next"
 import { cormorantDisplay } from "@/app/fonts"
 import { prisma } from "@/lib/prisma"
 import BookingForm from "./booking-form"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * Display face for this page only — the rest of the CRM keeps Inter. A serif at
@@ -294,6 +295,7 @@ export default async function HouseOfWellnessPage() {
     <main className={`${display.variable} min-h-screen bg-[#FAF8F4] text-[#0C0B0A]`}>
       {/* eslint-disable-next-line react/no-danger */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       {/* ---------------------------------------------------------- Hero */}
       <section className="relative flex min-h-[88vh] items-end">

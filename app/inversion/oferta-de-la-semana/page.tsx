@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { getPublishedDeal, DEAL_ASSUMPTIONS, ZONES, zoneFor, type DealRow } from "@/lib/investor-deal"
 import { BAND_LEGEND } from "@/lib/investment-analysis"
 import DealSubscribeForm from "./subscribe-form"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 const BASE = "https://www.catherinegomezrealtor.com"
 const URL_ = `${BASE}/inversion/oferta-de-la-semana`
@@ -233,6 +234,7 @@ export default async function InvestorDealPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={URL_} />
 
       <header className="bg-gradient-to-b from-emerald-950 to-emerald-800 px-4 pb-16 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-4xl text-center">

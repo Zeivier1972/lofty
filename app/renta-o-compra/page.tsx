@@ -4,6 +4,7 @@ import type { Metadata } from "next"
 import { prisma } from "@/lib/prisma"
 import { RVB, compareRentBuy, priceForRent, usd } from "@/lib/rent-vs-buy"
 import Calculator from "./calculator"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * /renta-o-compra — "¿Me conviene rentar o comprar?" calculator for renters in
@@ -142,6 +143,7 @@ export default async function RentaOCompraPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       <header className="bg-gradient-to-b from-teal-900 to-teal-800 px-4 pb-24 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-3xl text-center">

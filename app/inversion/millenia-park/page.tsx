@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { cormorantMp, jostMp } from "@/app/fonts"
 import { usd, Eyebrow, Rule, FaqList, ContactBlock } from "../_ui"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 const serif = cormorantMp
 const sans = jostMp
@@ -290,6 +291,7 @@ export default function MilleniaParkPage() {
   return (
     <main className={`${serif.variable} ${sans.variable} bg-[#F3F0E8] font-[family-name:var(--mp-sans)] text-[#17160F]`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       {/* ---------- HERO ---------- */}
       <header className="relative flex min-h-[70vh] items-end overflow-hidden bg-[#17130E]">

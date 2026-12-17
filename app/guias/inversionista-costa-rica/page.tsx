@@ -5,6 +5,7 @@ import { join } from "path"
 import type { Metadata } from "next"
 import { prisma } from "@/lib/prisma"
 import { fetchPexelsRaw } from "@/lib/pexels-video"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 // Official One Twenty Brickell renderings, if provided. Drop image files into
 // public/guias/one-twenty-brickell/ and they're used automatically here.
@@ -141,6 +142,7 @@ export default async function CostaRicaGuidePage() {
     <main className="min-h-screen bg-white text-gray-900">
       {/* eslint-disable-next-line react/no-danger */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
       {/* Hero */}
       <section className="relative min-h-[70vh] flex items-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}

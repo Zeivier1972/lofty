@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { PROJECTS } from "@/lib/projects"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * /proyectos — one page that links every project landing page on the site,
@@ -113,6 +114,7 @@ export default function ProyectosPage() {
     <main className="min-h-screen bg-[#f8f7f4] text-gray-900">
       {/* eslint-disable-next-line react/no-danger */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">

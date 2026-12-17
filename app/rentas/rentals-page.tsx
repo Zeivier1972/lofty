@@ -8,6 +8,7 @@
 import { prisma } from "@/lib/prisma"
 import { SOFLA_CITIES, type SoflaCity } from "@/lib/sofla-cities"
 import RentalForm from "./rental-form"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 export const BASE = "https://www.catherinegomezrealtor.com"
 
@@ -94,6 +95,7 @@ export async function RentalsPage({ city }: { city?: SoflaCity }) {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={pageUrl} />
 
       <header className="bg-gradient-to-b from-teal-900 to-teal-800 px-4 pb-10 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-3xl">

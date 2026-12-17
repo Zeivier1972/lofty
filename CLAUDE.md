@@ -24,6 +24,9 @@ Facebook, Instagram, WhatsApp. Bake these in from the start:
    especially `FAQPage`. This is what AI answer engines read (AIO).
 4. **FAQ section** (visible Q&A): answer engines quote clear question→answer
    pairs, and it wins featured snippets. Mirror it in the `FAQPage` JSON-LD.
+   Render each Q&A as `<details><summary>question</summary>answer</details>`
+   and add `<SpeakableLd url={PAGE_URL} />` (`components/public/speakable-ld`)
+   so voice assistants know which parts to read aloud.
 5. **Semantic HTML + a11y**: one `<h1>`, logical headings, descriptive `alt`
    text on every image, mobile-responsive.
 6. **Sitemap**: add the route to `app/sitemap.ts` so Google discovers it.

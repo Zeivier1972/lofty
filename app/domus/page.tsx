@@ -9,6 +9,7 @@ import LeadForm from "./lead-form"
 import BookingForm from "./booking-form"
 import DepositCalculator, { type DepositStage } from "./deposit-calculator"
 import { UNITS, UNITS_AS_OF, type DomusUnit } from "./units"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * Domus Brickell Center — investment landing page (Spanish, Latin American
@@ -335,6 +336,7 @@ export default async function DomusPage() {
     <main className={`${display.variable} min-h-screen text-[#17191C]`} style={{ background: PAPER }}>
       {/* eslint-disable-next-line react/no-danger */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       {/* ---------------------------------------------------------- Hero */}
       {/* Split layout: the render carries its own "domus" crown, so the
