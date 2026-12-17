@@ -1,7 +1,6 @@
-export const dynamic = "force-dynamic"
+import { redirect } from "next/navigation"
 
-import InstagramBotClient from "./instagram-bot-client"
-
-export default async function InstagramBotPage() {
-  return <InstagramBotClient />
+// The Instagram keyword bot now lives in Redes sociales → Palabras clave.
+export default function InstagramBotPage() {
+  redirect("/social?tab=keywords&bot=instagram")
 }

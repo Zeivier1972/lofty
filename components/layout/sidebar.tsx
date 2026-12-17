@@ -8,7 +8,7 @@ import {
   CheckSquare, Calendar, FileText,
   Zap, Settings, ChevronLeft, ChevronRight, BarChart3,
   MessageSquare, Bot, Phone, Share2, Key, Globe,
-  BellRing, UserCheck, Send, Inbox, ClipboardList, Plug, X, Instagram, Landmark, Facebook,
+  BellRing, UserCheck, Send, Inbox, ClipboardList, Plug, X, Landmark,
   Wand2, Sparkles, ChevronDown, Mail, TrendingUp, Megaphone, Handshake, Activity, Video, Fingerprint, Tv, Target,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -33,8 +33,8 @@ const topItems: NavItem[] = [
   { href: "/inbox", icon: Inbox, label: "Mensajes" },
 ]
 
-// Kept short on purpose: 4 groups. Everything set up once and rarely touched
-// lives under "Más". Every route still exists; this only changes the menu.
+// Grouped by job, so each thing has one obvious home. Every route still
+// exists; this only changes the menu.
 const navGroups: NavGroup[] = [
   {
     label: "Contactos",
@@ -48,56 +48,97 @@ const navGroups: NavGroup[] = [
   },
   {
     label: "Negocios",
-    icon: GitBranch,
+    icon: Building2,
     items: [
       { href: "/pipeline", icon: GitBranch, label: "Pipeline" },
       { href: "/transactions", icon: FileText, label: "Transacciones" },
       { href: "/metas", icon: Target, label: "Metas" },
       { href: "/properties", icon: Home, label: "Propiedades" },
-      { href: "/pre-construction", icon: Building2, label: "Preconstrucción" },
       { href: "/cma", icon: ClipboardList, label: "CMA" },
       { href: "/open-house", icon: Key, label: "Open House" },
     ],
   },
   {
-    label: "Marketing",
-    icon: Megaphone,
+    label: "Inversionistas",
+    icon: TrendingUp,
+    items: [
+      { href: "/pre-construction", icon: Building2, label: "Preconstrucción" },
+      { href: "/investment-advisor", icon: TrendingUp, label: "Asesor de inversión" },
+      { href: "/oferta-semanal", icon: TrendingUp, label: "Oferta de inversión semanal" },
+    ],
+  },
+  {
+    label: "Seguimiento automático",
+    icon: Zap,
     items: [
       { href: "/smart-plans", icon: Zap, label: "Smart Plans" },
       { href: "/campaigns", icon: Send, label: "Campañas de email" },
       { href: "/messages", icon: MessageSquare, label: "Plantillas y SMS masivos" },
-      { href: "/webinars", icon: Video, label: "Webinars" },
-      { href: "/social", icon: Share2, label: "Redes sociales" },
-      { href: "/content-studio", icon: Wand2, label: "Content Studio" },
-      { href: "/ad-studio", icon: Sparkles, label: "Variaciones de anuncios" },
-      { href: "/mi-marca", icon: Fingerprint, label: "Mi Marca" },
-      { href: "/vibe", icon: Tv, label: "Vibe (TV)" },
       { href: "/property-alerts", icon: BellRing, label: "Alertas de propiedades" },
-      { href: "/attribution", icon: TrendingUp, label: "Resultados por campaña" },
-      { href: "/reports/llamadas", icon: PhoneCall, label: "Reporte de llamadas" },
+      { href: "/webinars", icon: Video, label: "Webinars" },
     ],
   },
   {
-    label: "Más",
-    icon: Settings,
+    label: "Redes y contenido",
+    icon: Share2,
+    items: [
+      { href: "/social", icon: Share2, label: "Redes sociales" },
+      { href: "/content-studio", icon: Wand2, label: "Content Studio" },
+      { href: "/mi-marca", icon: Fingerprint, label: "Mi Marca" },
+    ],
+  },
+  {
+    label: "Anuncios",
+    icon: Megaphone,
+    items: [
+      { href: "/anuncios", icon: Target, label: "Facebook e Instagram Ads" },
+      { href: "/ad-studio", icon: Sparkles, label: "Variaciones de anuncios" },
+      { href: "/vibe", icon: Tv, label: "Vibe (TV)" },
+    ],
+  },
+  {
+    label: "Sofía (IA)",
+    icon: Bot,
     items: [
       { href: "/ai-agent", icon: Bot, label: "Sofía y Aria (IA)" },
       { href: "/sofia-zoom", icon: Video, label: "Sofía en Zoom" },
-      { href: "/instagram-bot", icon: Instagram, label: "Bot de Instagram" },
-      { href: "/facebook-bot", icon: Facebook, label: "Bot de Facebook" },
       { href: "/homeowner-agent", icon: UserCheck, label: "Agente de propietarios" },
-      { href: "/investment-advisor", icon: TrendingUp, label: "Asesor de inversión" },
-      { href: "/oferta-semanal", icon: TrendingUp, label: "Oferta de inversión semanal" },
+    ],
+  },
+  {
+    label: "Socios",
+    icon: Handshake,
+    items: [
       { href: "/partners", icon: Landmark, label: "Loan officers" },
       { href: "/referrals", icon: Handshake, label: "Referidos" },
+    ],
+  },
+  {
+    label: "Reportes",
+    icon: BarChart3,
+    items: [
+      { href: "/dashboard", icon: LayoutDashboard, label: "Gráficas" },
+      { href: "/reports", icon: BarChart3, label: "Reportes" },
+      { href: "/reports/llamadas", icon: PhoneCall, label: "Reporte de llamadas" },
+      { href: "/attribution", icon: TrendingUp, label: "Resultados por campaña" },
+    ],
+  },
+  {
+    label: "Sitio web",
+    icon: Globe,
+    items: [
       { href: "/website-builder", icon: Globe, label: "Editor del sitio web" },
       { href: "/site", icon: Home, label: "Mi sitio web", external: true },
       { href: "/portal", icon: Globe, label: "Portal de clientes", external: true },
-      { href: "/dashboard", icon: LayoutDashboard, label: "Gráficas" },
-      { href: "/reports", icon: BarChart3, label: "Reportes" },
+    ],
+  },
+  {
+    label: "Configuración",
+    icon: Settings,
+    items: [
+      { href: "/settings", icon: Settings, label: "Configuración" },
       { href: "/integrations", icon: Plug, label: "Integraciones" },
       { href: "/health", icon: Activity, label: "Estado del sistema" },
-      { href: "/settings", icon: Settings, label: "Configuración" },
     ],
   },
 ]

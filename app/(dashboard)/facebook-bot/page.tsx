@@ -1,7 +1,6 @@
-export const dynamic = "force-dynamic"
+import { redirect } from "next/navigation"
 
-import FacebookBotClient from "./facebook-bot-client"
-
+// The Facebook keyword bot now lives in Redes sociales → Palabras clave.
 export default function FacebookBotPage() {
-  return <FacebookBotClient />
+  redirect("/social?tab=keywords&bot=facebook")
 }
