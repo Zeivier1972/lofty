@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic"
 
+import { startCommentLog } from "@/lib/social-comments"
+
 import { tagsForFormLead, campaignLabelTag } from "@/lib/facebook-form-tags"
 import { eventTagForKeyword } from "@/lib/projects"
 import { NextResponse } from "next/server"
@@ -290,15 +292,30 @@ export async function POST(req: Request) {
         const commenterId: string = val.from?.id
 
         if (!commentId || !commenterId || !commentText) continue
-        if (!botConfig?.isEnabled) continue
         // Skip comments posted by the page itself (prevents processing bot's own replies)
         if (commenterId === pageId) continue
+
+        // Social → Comentarios: every comment, with whatever Sofía answers below.
+        const clog = startCommentLog({
+          platform: "FACEBOOK",
+          commentId,
+          authorId: commenterId,
+          authorName: val.from?.name,
+          text: commentText,
+          postId: val.post_id,
+          link: val.post_id ? `https://www.facebook.com/${val.post_id}` : null,
+          postInfo: val.post_id ? async () => ({ title: await getFacebookPostMessage(val.post_id) }) : undefined,
+        })
+        const cPriv = clog.dm(m => privateReplyToComment(commentId, m))
+        const cPub = clog.reply(m => postPublicCommentReply(commentId, m))
+        if (!botConfig?.isEnabled) { clog.note("Sofía está apagada en Facebook"); continue }
 
         // Auto-Pilot keywords ("Comenta DOMUS / CASA"): someone who is already a
         // lead gets the link right away; anyone else goes through the sign-up
         // below (name → email → phone) and gets the link at the end.
         // Skipped if Sofía is paused for them.
         const pausedCommenter = await prisma.contact.findFirst({ where: { facebookPsid: commenterId, sofiaPausedAt: { not: null } }, select: { id: true } })
+        if (pausedCommenter) clog.note("Sofía está en pausa para este contacto: respóndele tú")
         let topic: { label: string; keyword: string } | null = null
         if (!pausedCommenter) {
           const kw = await handleCommentKeyword({
@@ -306,8 +323,8 @@ export async function POST(req: Request) {
             userKey: commenterId,
             who: val.from?.name || "Alguien",
             text: commentText,
-            sendPrivate: msg => privateReplyToComment(commentId, msg),
-            replyPublic: msg => postPublicCommentReply(commentId, msg),
+            sendPrivate: cPriv,
+            replyPublic: cPub,
           })
           if (kw && kw.kind === "sent") continue
           if (kw && kw.kind === "signup") topic = kw
@@ -341,8 +358,8 @@ export async function POST(req: Request) {
               userKey: commenterId,
               who: val.from?.name || "Alguien",
               text: commentText,
-              sendPrivate: msg => privateReplyToComment(commentId, msg),
-              replyPublic: msg => postPublicCommentReply(commentId, msg),
+              sendPrivate: cPriv,
+              replyPublic: cPub,
               postContext: await postContextFor(val.post_id, () => getFacebookPostMessage(val.post_id)),
             }).catch(e => { console.error("[FB bot] other-comment reply failed:", e); return undefined })
             if (r && r.kind === "signup") topic = r
@@ -391,7 +408,7 @@ export async function POST(req: Request) {
               const campaign = matchedCampaign || await prisma.facebookBotCampaign.findUnique({ where: { keyword: reKw } }).catch(() => null)
               const url = magnet?.guideUrl || (campaign?.pdfUrl ? `${process.env.NEXT_PUBLIC_APP_URL || ""}/brochure/${reKw}` : null)
               if (url) {
-                await privateReplyToComment(commentId, `📚 Aquí está tu guía "${magnet?.title || campaign?.pdfName || reKw}": ${url}\n\n¿Tienes alguna pregunta? Escríbeme por aquí 😊`)
+                await cPriv(`📚 Aquí está tu guía "${magnet?.title || campaign?.pdfName || reKw}": ${url}\n\n¿Tienes alguna pregunta? Escríbeme por aquí 😊`)
                 continue
               }
             }
@@ -403,7 +420,7 @@ export async function POST(req: Request) {
             // messaged every time.
             const quietMs = Date.now() - new Date(existing.updatedAt).getTime()
             if (existing.state === "ASKED_NAME" && !existing.firstName && quietMs > RESEND_GREETING_AFTER_MS) {
-              if (await privateReplyToComment(commentId, greeting)) {
+              if (await cPriv(greeting)) {
                 // Touching the row restarts the quiet window above.
                 await prisma.facebookBotConversation
                   .update({ where: { psid: commenterId }, data: { sourceCommentId: commentId } })
@@ -415,7 +432,7 @@ export async function POST(req: Request) {
             const nudge = existing.state === "COMPLETE"
               ? "¡Hola! Ya tenemos tu información 😊 Si tienes preguntas, escríbeme aquí por DM y con gusto te ayudo."
               : "¡Hola! Ya te escribí por mensaje privado 📩 Revisa tu bandeja de mensajes para continuar."
-            await privateReplyToComment(commentId, nudge)
+            await cPriv(nudge)
             continue
           }
 
@@ -434,8 +451,8 @@ export async function POST(req: Request) {
               who: val.from?.name || "Alguien",
               text: commentText,
               guide,
-              sendPrivate: msg => privateReplyToComment(commentId, msg),
-              replyPublic: msg => postPublicCommentReply(commentId, msg),
+              sendPrivate: cPriv,
+              replyPublic: cPub,
               postContext: await postContextFor(val.post_id, () => getFacebookPostMessage(val.post_id)),
             }).catch(e => console.error("[FB bot] known-lead keyword reply failed:", e))
             continue
@@ -460,7 +477,7 @@ export async function POST(req: Request) {
               priority: "MEDIUM",
             },
           }).catch(() => {})
-          const privateOk = await privateReplyToComment(commentId, greeting)
+          const privateOk = await cPriv(greeting)
           console.log(`[FB bot] privateReplyToComment result: ${privateOk}`)
 
           if (!privateOk) {
@@ -475,7 +492,7 @@ export async function POST(req: Request) {
 
             // Reel or missing permission — fall back to public reply with one-tap m.me link
             const meLink = `https://m.me/${pageId}?text=${encodeURIComponent(keyword.toUpperCase())}`
-            postPublicCommentReply(commentId,
+            cPub(
               `¡Hola! 👋 Toca aquí para recibir la info gratis en un solo clic 👉 ${meLink}`
             ).catch(e => console.error("[FB] postPublicCommentReply:", e))
           }

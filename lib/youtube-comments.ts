@@ -25,6 +25,7 @@ import { prisma } from "@/lib/prisma"
 import { refreshAccessToken } from "@/lib/youtube-upload"
 import { detectProject } from "@/lib/projects"
 import { isAbusive } from "@/lib/abusive-message"
+import { recordYouTubeComment } from "@/lib/social-comments"
 
 const anthropic = new Anthropic()
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
@@ -188,11 +189,13 @@ export async function answerYouTubeComments(opts: YouTubeCommentOptions = {}): P
     if (dry && (!text || SPAM.test(text))) { skip("parece spam o trae un enlace"); continue }
     if (dry && isAbusive(text)) { skip("es ofensivo — te avisaría para que lo ocultes"); continue }
     if (!text || SPAM.test(text)) {
+      await recordYouTubeComment({ commentId: top.id, authorId, authorName: s.authorDisplayName, text, videoId: t.snippet.videoId, link, note: "Spam o enlace: Sofía no respondió" })
       await prisma.aINotification.create({ data: { type: "YOUTUBE_COMMENT", title: "YouTube: comentario ignorado (spam)", body: `${s.authorDisplayName}: "${text.slice(0, 100)}"`, priority: "LOW", metadata: marker } }).catch(() => {})
       result.skipped++
       continue
     }
     if (isAbusive(text)) {
+      await recordYouTubeComment({ commentId: top.id, authorId, authorName: s.authorDisplayName, text, videoId: t.snippet.videoId, link, note: "Ofensivo: Sofía no respondió" })
       await prisma.aINotification.create({ data: { type: "YOUTUBE_COMMENT", title: `⚠️ Comentario ofensivo en YouTube de ${s.authorDisplayName}`, body: `"${text.slice(0, 160)}" — Sofía no respondió. Puedes ocultarlo o eliminarlo: ${link}`, priority: "HIGH", metadata: marker } }).catch(() => {})
       result.skipped++
       continue
@@ -228,11 +231,13 @@ export async function answerYouTubeComments(opts: YouTubeCommentOptions = {}): P
         return { ...result, error: `reply: ${reason}` }
       }
       console.error(`[youtube-comments] reply to ${top.id} failed: ${reason}`)
+      await recordYouTubeComment({ commentId: top.id, authorId, authorName: s.authorDisplayName, text, videoId: t.snippet.videoId, link, videoTitle: video.title, note: `La respuesta no se publicó (${String(reason).slice(0, 80)})` })
       result.skipped++
       continue
     }
 
     result.replied++
+    await recordYouTubeComment({ commentId: top.id, authorId, authorName: s.authorDisplayName, text, videoId: t.snippet.videoId, link, videoTitle: video.title, replyText: reply })
     await prisma.aINotification.create({
       data: {
         type: "YOUTUBE_COMMENT",

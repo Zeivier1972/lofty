@@ -522,6 +522,29 @@ model AIMessage {
   createdAt      DateTime       @default(now())
 }
 
+/// Every comment Sofía sees on Instagram, Facebook (posts and ads) and
+/// YouTube, with what she answered. Shown in Social → Comentarios.
+model SocialComment {
+  id         String   @id @default(cuid())
+  platform   String
+  commentId  String   @unique
+  authorId   String?
+  authorName String?
+  text       String
+  postId     String?
+  postTitle  String?
+  link       String?
+  replyText  String?
+  dmText     String?
+  dmSent     Boolean  @default(false)
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([platform, createdAt])
+}
+
 model AINotification {
   id        String   @id @default(cuid())
   title     String

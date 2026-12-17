@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import HelpPanel from "@/components/help-panel"
 import PilotVideo from "./pilot-video"
 import TikTokPublishDialog from "./tiktok-publish-dialog"
+import CommentsTab from "./comments-tab"
 
 interface SocialAccount {
   id: string
@@ -82,7 +83,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
   const [posts, setPosts] = useState<SocialPost[]>(initialPosts)
   // TikTok posts are published from their own screen (TikTok's Direct Post rules).
   const [tiktokPost, setTiktokPost] = useState<SocialPost | null>(null)
-  const [activeTab, setActiveTab] = useState<"composer" | "calendar" | "analytics" | "accounts" | "blog">("composer")
+  const [activeTab, setActiveTab] = useState<"composer" | "calendar" | "analytics" | "accounts" | "blog" | "comments">("composer")
   const [autoPilotEnabled, setAutoPilotEnabled] = useState(false)
   const [videoEnabled, setVideoEnabled] = useState(true)
   const [autoPilotLoading, setAutoPilotLoading] = useState(false)
@@ -239,6 +240,8 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
       window.history.replaceState({}, "", window.location.pathname)
     } else if (tab === "accounts") {
       setActiveTab("accounts")
+    } else if (tab === "comments") {
+      setActiveTab("comments")
     }
   }, [])
 
@@ -416,11 +419,12 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 mt-4">
+        <div className="flex gap-1 mt-4 overflow-x-auto">
           {[
             { id: "composer", label: "Composer", icon: Pencil },
             { id: "blog", label: "Share Blog", icon: FileText },
             { id: "calendar", label: "Scheduled", icon: Calendar },
+            { id: "comments", label: "Comentarios", icon: MessageCircle },
             { id: "analytics", label: "Analytics", icon: BarChart3 },
             { id: "accounts", label: "Accounts", icon: Settings },
           ].map(tab => (
@@ -428,7 +432,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
               key={tab.id}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={cn(
-                "flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
+                "flex shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-lg text-sm font-medium transition-colors",
                 activeTab === tab.id ? "bg-lofty-600 text-white" : "text-gray-600 hover:bg-gray-100"
               )}
             >
@@ -1239,6 +1243,8 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
         )}
 
         {/* ── Blog Share Tab ─────────────────────────────────────────────── */}
+        {activeTab === "comments" && <CommentsTab />}
+
         {activeTab === "blog" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">

@@ -3,6 +3,28 @@
 const { PrismaClient } = require("@prisma/client")
 
 const STMTS = [
+  // Social → Comentarios: every IG / FB / YouTube comment and Sofía's answer
+  `CREATE TABLE IF NOT EXISTS "SocialComment" (
+    "id" TEXT NOT NULL,
+    "platform" TEXT NOT NULL,
+    "commentId" TEXT NOT NULL,
+    "authorId" TEXT,
+    "authorName" TEXT,
+    "text" TEXT NOT NULL,
+    "postId" TEXT,
+    "postTitle" TEXT,
+    "link" TEXT,
+    "replyText" TEXT,
+    "dmText" TEXT,
+    "dmSent" BOOLEAN NOT NULL DEFAULT false,
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "SocialComment_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "SocialComment_commentId_key" ON "SocialComment"("commentId")`,
+  `CREATE INDEX IF NOT EXISTS "SocialComment_createdAt_idx" ON "SocialComment"("createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "SocialComment_platform_createdAt_idx" ON "SocialComment"("platform", "createdAt")`,
   // Automatic webinar room (recorded presentation + chat)
   `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "autoVideoUrl" TEXT`,
   `ALTER TABLE "Webinar" ADD COLUMN IF NOT EXISTS "ctaAtMins" INTEGER`,
