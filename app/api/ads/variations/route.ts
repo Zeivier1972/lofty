@@ -36,6 +36,7 @@ export async function POST(req: Request) {
       count: Number(body.count) || 12,
       language: body.language === "en" ? "en" : "es",
       goal: typeof body.goal === "string" ? body.goal.slice(0, 300) : null,
+      competitorText: typeof body.competitorText === "string" ? body.competitorText.slice(0, 4000) : null,
     })
     if (!out.variations.length) return NextResponse.json({ error: "La IA no devolvió variaciones. Intenta de nuevo." }, { status: 502 })
     return NextResponse.json(out)

@@ -12,6 +12,7 @@ import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import { buildAttributionReport } from "@/lib/attribution-report"
 import { brandBlock } from "@/lib/brand"
 import { getMetaAdInsights, rankAds, type MetaAdResult } from "@/lib/meta-ad-insights"
+import { getCompetitorAds, competitorBlock, type CompetitorAd } from "@/lib/meta-ad-library"
 
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -45,6 +46,8 @@ export type AdInput = {
   count: number
   language: "es" | "en"
   goal?: string | null
+  /** Competitor ads Catherine pasted from the Ad Library (optional). */
+  competitorText?: string | null
 }
 
 /** What has worked before, in a few lines the model can learn from. */
@@ -115,9 +118,25 @@ function facts(input: AdInput): { text: string; link: string; name: string } {
   return { text: `OFERTA (escrita por Catherine; no inventes datos fuera de esto):\n${(input.custom || "").slice(0, 3000)}`, link: `${SITE}/book`, name: "Oferta personalizada" }
 }
 
-export async function generateAdVariations(input: AdInput): Promise<{ variations: AdVariation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds: number; metaError: string | null } }> {
+export type CompetitorSummary = { page: string; daysRunning: number; text: string; snapshotUrl: string }
+
+export async function generateAdVariations(input: AdInput): Promise<{
+  variations: AdVariation[]
+  link: string
+  name: string
+  basedOn: { posts: number; campaigns: number; metaAds: number; metaError: string | null; competitors: number; competitorError: string | null; pasted: boolean }
+  competitors: CompetitorSummary[]
+}> {
   const f = facts(input)
-  const perf = await performanceContext()
+  const [perf, comp] = await Promise.all([
+    performanceContext(),
+    getCompetitorAds().catch((e): { ads: CompetitorAd[]; error?: string } => ({ ads: [], error: (e as Error).message })),
+  ])
+  const pasted = (input.competitorText || "").trim().slice(0, 4000)
+  const compText = [
+    competitorBlock(comp.ads),
+    pasted ? `ANUNCIOS DE LA COMPETENCIA QUE CATHERINE COPIÓ DE LA BIBLIOTECA DE ANUNCIOS:\n${pasted}` : "",
+  ].filter(Boolean).join("\n\n")
   const brand = await brandBlock().catch(() => "")
   const count = Math.max(4, Math.min(20, Math.round(input.count || 12)))
   const audience = AD_AUDIENCES[input.audience] || AD_AUDIENCES.international
@@ -142,9 +161,14 @@ PUNTAJE (estimación, no promesa):
 - Los ANUNCIOS REALES EN META pesan más que las publicaciones orgánicas: un anuncio con bajo costo por prospecto es la mejor prueba de qué gancho y ángulo funciona con este público. Varias variaciones deben partir de los ángulos y la estructura de los mejores anuncios (sin copiar su texto) y ninguna debe parecerse a los peores. Un hook rate alto significa que la primera línea o los primeros 2 segundos enganchan.
 - why = una frase corta y concreta de por qué ese puntaje, citando el resultado previo que se parece cuando lo haya. Si no hay resultados previos, dilo ("sin datos previos; basado en buenas prácticas").
 
+COMPETENCIA (si hay sección COMPETENCIA):
+- Estudia qué ángulos, ganchos y estructuras usan los anuncios que llevan más tiempo corriendo y en qué se repiten. Úsalo como inspiración de ángulo y formato, nunca como fuente de datos.
+- NUNCA copies su texto, frases, nombres de marca, de edificios ni de agentes. Ningún precio, cifra ni promesa de la competencia: los datos salen SOLO de DATOS.
+- Cuando una variación se inspire en un patrón de la competencia, dilo en why (p. ej. "patrón de pregunta directa que usan 3 anuncios de la competencia con 60+ días").
+
 Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","description","cta","imageIdea","score","why"}]}`
 
-  const user = `DATOS:\n${f.text}\n\nEnlace del anuncio: ${f.link}\n${input.goal ? `Objetivo de Catherine: ${input.goal}\n` : ""}\nRESULTADOS:\n${perf.text || "(todavía no hay resultados guardados en el CRM)"}`
+  const user = `DATOS:\n${f.text}\n\nEnlace del anuncio: ${f.link}\n${input.goal ? `Objetivo de Catherine: ${input.goal}\n` : ""}\nRESULTADOS:\n${perf.text || "(todavía no hay resultados guardados en el CRM)"}${compText ? `\n\nCOMPETENCIA:\n${compText}` : ""}`
 
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || "" })
   const r = await client.chat.completions.create({
@@ -169,5 +193,15 @@ Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","des
   })).filter(v => v.primaryText && v.headline)
     .sort((a, b) => b.score - a.score)
 
-  return { variations, link: f.link, name: f.name, basedOn: { posts: perf.posts, campaigns: perf.campaigns, metaAds: perf.metaAds, metaError: perf.metaError ?? null } }
+  return { variations, link: f.link, name: f.name, basedOn: {
+      posts: perf.posts,
+      campaigns: perf.campaigns,
+      metaAds: perf.metaAds,
+      metaError: perf.metaError ?? null,
+      competitors: comp.ads.length,
+      competitorError: comp.ads.length ? null : comp.error ?? null,
+      pasted: !!pasted,
+    },
+    competitors: comp.ads.slice(0, 8).map(a => ({ page: a.page, daysRunning: a.daysRunning, text: a.text.slice(0, 300), snapshotUrl: a.snapshotUrl })),
+  }
 }
