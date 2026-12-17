@@ -19,7 +19,7 @@ export default async function EditContactPage({ params }: { params: { id: string
         <Link href={`/contacts/${params.id}`} className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 mb-3">
           <ArrowLeft className="w-4 h-4" /> Back to contact
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">Edit Contact</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Editar contacto</h1>
         <p className="text-gray-500 text-sm mt-1">{contact.firstName} {contact.lastName}</p>
       </div>
       <ContactForm contact={JSON.parse(JSON.stringify(contact))} />

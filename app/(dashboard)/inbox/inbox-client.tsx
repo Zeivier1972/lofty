@@ -201,7 +201,7 @@ export default function InboxClient() {
       <div className={cn("w-full md:w-80 flex-col border-r border-gray-200 flex-shrink-0", selectedContact ? "hidden md:flex" : "flex")}>
         <div className="px-4 py-3 border-b border-gray-200">
           <div className="flex items-center justify-between mb-3">
-            <h1 className="font-bold text-gray-900 text-lg">Bandeja</h1>
+            <h1 className="font-bold text-gray-900 text-lg">Mensajes</h1>
             <button onClick={fetchThreads} className="p-1 hover:bg-gray-100 rounded" title="Actualizar">
               <RefreshCw className="w-4 h-4 text-gray-500" />
             </button>

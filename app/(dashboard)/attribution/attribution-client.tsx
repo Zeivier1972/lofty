@@ -220,7 +220,7 @@ export default function AttributionClient() {
             <TrendingUp className="w-5 h-5 text-indigo-600" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900">ROI y Atribución</h1>
+            <h1 className="text-xl font-bold text-gray-900">Resultados por campaña</h1>
             <p className="text-sm text-gray-500">De dónde vienen tus cierres — por fuente y campaña</p>
           </div>
         </div>

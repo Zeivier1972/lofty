@@ -410,7 +410,7 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
       <div className="bg-white border-b px-6 py-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Social Media Hub</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Redes sociales</h1>
             <p className="text-sm text-gray-500 mt-0.5">AI-powered content for Facebook, Instagram, TikTok &amp; more</p>
           </div>
           <div className="flex items-center gap-3">
@@ -428,13 +428,13 @@ export default function SocialClient({ accounts: initialAccounts, posts: initial
         {/* Tabs */}
         <div className="flex gap-1 mt-4 overflow-x-auto">
           {[
-            { id: "composer", label: "Composer", icon: Pencil },
-            { id: "blog", label: "Share Blog", icon: FileText },
-            { id: "calendar", label: "Scheduled", icon: Calendar },
+            { id: "composer", label: "Crear publicación", icon: Pencil },
+            { id: "blog", label: "Compartir blog", icon: FileText },
+            { id: "calendar", label: "Programadas", icon: Calendar },
             { id: "comments", label: "Comentarios", icon: MessageCircle },
             { id: "keywords", label: "Palabras clave", icon: KeyRound },
-            { id: "analytics", label: "Analytics", icon: BarChart3 },
-            { id: "accounts", label: "Accounts", icon: Settings },
+            { id: "analytics", label: "Estadísticas", icon: BarChart3 },
+            { id: "accounts", label: "Cuentas", icon: Settings },
           ].map(tab => (
             <button
               key={tab.id}

@@ -153,7 +153,7 @@ export default function HomeownerAgentClient({
             <Home className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">Homeowner Agent</h1>
+            <h1 className="text-2xl font-bold text-white">Agente de propietarios</h1>
             <p className="text-purple-200 text-sm">
               Monitoring and nurturing your seller pipeline
             </p>

@@ -339,7 +339,7 @@ export default function CalendarClient({ appointments: initialAppointments }: Ca
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Calendar</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Calendario</h1>
           <p className="text-gray-500 text-sm mt-0.5">
             {appointments.length} appointments this month
           </p>
