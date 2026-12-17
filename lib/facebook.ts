@@ -180,7 +180,7 @@ export function parseIntent(text: string): string | null {
 }
 
 // User Access Token — required for ad account operations (campaigns, ad sets, creatives, ads)
-function userToken() {
+export function userToken() {
   return process.env.FB_USER_ACCESS_TOKEN || token()
 }
 

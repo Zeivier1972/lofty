@@ -11,6 +11,7 @@ import { PROJECTS, projectUrl } from "@/lib/projects"
 import { projectKnowledgeFor } from "@/lib/project-knowledge"
 import { buildAttributionReport } from "@/lib/attribution-report"
 import { brandBlock } from "@/lib/brand"
+import { getMetaAdInsights, rankAds, type MetaAdResult } from "@/lib/meta-ad-insights"
 
 const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://www.catherinegomezrealtor.com"
 
@@ -47,7 +48,7 @@ export type AdInput = {
 }
 
 /** What has worked before, in a few lines the model can learn from. */
-export async function performanceContext(): Promise<{ text: string; posts: number; campaigns: number }> {
+export async function performanceContext(): Promise<{ text: string; posts: number; campaigns: number; metaAds: number; metaError?: string }> {
   const since = new Date(Date.now() - 120 * 86400000)
   const posts = await prisma.socialPost.findMany({
     where: { status: "PUBLISHED", publishedAt: { gte: since } },
@@ -70,8 +71,26 @@ export async function performanceContext(): Promise<{ text: string; posts: numbe
     console.error("[ad-variations] attribution:", (e as Error).message)
   }
 
+  const meta = await getMetaAdInsights()
+  const { best, worst } = rankAds(meta.ads)
+
   const clip = (s: string) => s.replace(/\s+/g, " ").slice(0, 220)
+  const money = (n: number) => "$" + n.toFixed(2)
+  const adLine = (a: MetaAdResult) =>
+    `- "${a.adName}" (campaña ${a.campaign}): gastó ${money(a.spend)}, ${a.leads} prospectos` +
+    (a.cpl != null ? `, costo por prospecto ${money(a.cpl)}` : "") +
+    `, CTR ${a.ctr.toFixed(2)}%` +
+    (a.hookRate != null ? `, hook rate (vieron 3 s) ${a.hookRate.toFixed(1)}%` : "") +
+    (a.text ? `. Texto: "${clip(a.text)}"` : "")
   const lines: string[] = []
+  if (best.length) {
+    lines.push("ANUNCIOS REALES EN META, LOS MEJORES (últimos 90 días; datos de Meta, la fuente más importante):")
+    for (const a of best) lines.push(adLine(a))
+  }
+  if (worst.length) {
+    lines.push("ANUNCIOS REALES EN META, LOS PEORES (evita lo que tienen en común):")
+    for (const a of worst) lines.push(adLine(a))
+  }
   if (top.length) {
     lines.push("PUBLICACIONES CON MÁS INTERACCIÓN (últimos 4 meses):")
     for (const p of top) lines.push(`- [${p.platform}] ${p.likes || 0} likes, ${p.comments || 0} comentarios, ${p.shares || 0} compartidos, alcance ${p.reach ?? "?"}: "${clip(p.content)}"`)
@@ -84,7 +103,7 @@ export async function performanceContext(): Promise<{ text: string; posts: numbe
     lines.push("CAMPAÑAS DE ANUNCIOS Y LO QUE TRAJERON (último año, del CRM):")
     for (const c of campaigns) lines.push(`- ${c.display}: ${c.leads} prospectos, ${c.appointments} citas, ${c.clients} clientes`)
   }
-  return { text: lines.join("\n"), posts: top.length, campaigns: campaigns.length }
+  return { text: lines.join("\n"), posts: top.length, campaigns: campaigns.length, metaAds: meta.ads.length, metaError: meta.error }
 }
 
 function facts(input: AdInput): { text: string; link: string; name: string } {
@@ -96,7 +115,7 @@ function facts(input: AdInput): { text: string; link: string; name: string } {
   return { text: `OFERTA (escrita por Catherine; no inventes datos fuera de esto):\n${(input.custom || "").slice(0, 3000)}`, link: `${SITE}/book`, name: "Oferta personalizada" }
 }
 
-export async function generateAdVariations(input: AdInput): Promise<{ variations: AdVariation[]; link: string; name: string; basedOn: { posts: number; campaigns: number } }> {
+export async function generateAdVariations(input: AdInput): Promise<{ variations: AdVariation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds: number; metaError: string | null } }> {
   const f = facts(input)
   const perf = await performanceContext()
   const brand = await brandBlock().catch(() => "")
@@ -119,7 +138,8 @@ REGLAS (obligatorias):
 - Un emoji como máximo por variación.
 
 PUNTAJE (estimación, no promesa):
-- score de 1 a 10 = qué tan probable es que esta variación consiga prospectos, comparada con las otras, según lo que ha funcionado antes (sección RESULTADOS) y buenas prácticas de anuncios de bienes raíces.
+- score de 1 a 10 = qué tan probable es que esta variación consiga prospectos BARATOS, comparada con las otras, según lo que ha funcionado antes (sección RESULTADOS) y buenas prácticas de anuncios de bienes raíces.
+- Los ANUNCIOS REALES EN META pesan más que las publicaciones orgánicas: un anuncio con bajo costo por prospecto es la mejor prueba de qué gancho y ángulo funciona con este público. Varias variaciones deben partir de los ángulos y la estructura de los mejores anuncios (sin copiar su texto) y ninguna debe parecerse a los peores. Un hook rate alto significa que la primera línea o los primeros 2 segundos enganchan.
 - why = una frase corta y concreta de por qué ese puntaje, citando el resultado previo que se parece cuando lo haya. Si no hay resultados previos, dilo ("sin datos previos; basado en buenas prácticas").
 
 Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","description","cta","imageIdea","score","why"}]}`
@@ -149,5 +169,5 @@ Responde SOLO JSON: {"variations":[{"angle","hook","primaryText","headline","des
   })).filter(v => v.primaryText && v.headline)
     .sort((a, b) => b.score - a.score)
 
-  return { variations, link: f.link, name: f.name, basedOn: { posts: perf.posts, campaigns: perf.campaigns } }
+  return { variations, link: f.link, name: f.name, basedOn: { posts: perf.posts, campaigns: perf.campaigns, metaAds: perf.metaAds, metaError: perf.metaError ?? null } }
 }
