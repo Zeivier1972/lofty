@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import type { Metadata } from "next"
 import { prisma } from "@/lib/prisma"
 import Finder from "./finder"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * /ayuda-pago-inicial — down-payment help finder for South Florida buyers
@@ -126,6 +127,7 @@ export default async function AyudaPagoInicialPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       <header className="bg-gradient-to-b from-indigo-950 to-indigo-900 px-4 pb-24 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-3xl text-center">

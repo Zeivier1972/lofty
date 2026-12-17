@@ -7,6 +7,7 @@ import Funnel from "./funnel"
 import { UNITS, DEPOSITS, PRICES_AS_OF, MARKET, VIDEO, TOUR_VIDEO, usd } from "./data"
 import TourVideo from "./tour-video"
 import { TrustSection, LICENSE } from "./trust"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * /parkside/colombia — the Parkside ad funnel for Colombian investors.
@@ -180,6 +181,7 @@ export default async function ParksideColombiaPage() {
   return (
     <main className={`${display.variable} min-h-screen`} style={{ background: CREAM, color: FOREST }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       {/* Hero + funnel: the promise and the first question above the fold. */}
       <section className="relative">

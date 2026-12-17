@@ -6,6 +6,7 @@ import { RegisterForm } from "./register-form"
 import { findProject } from "@/lib/investment-projects"
 import { playfairWebinar, montserratWebinar } from "@/app/fonts"
 import { Countdown, StickyCta } from "./landing-client"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 export const dynamic = "force-dynamic"
 
@@ -262,6 +263,7 @@ export default async function WebinarPage({ params }: { params: { slug: string }
   return (
     <main className={`${playfairWebinar.variable} ${montserratWebinar.variable} min-h-screen bg-[#FAF7F0] pb-36 text-black [font-family:var(--wb-sans)]`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={pageUrl} lang={w.language === "en" ? "en" : "es"} />
 
       {/* ── Hero ── */}
       <header className="relative isolate overflow-hidden">

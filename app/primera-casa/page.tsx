@@ -4,6 +4,7 @@ import type { Metadata } from "next"
 import { prisma } from "@/lib/prisma"
 import Quiz from "./quiz"
 import { ASSUMED_RATE, ESCROW_RATE, CLOSING_RATE } from "./estimate"
+import SpeakableLd from "@/components/public/speakable-ld"
 
 /**
  * /primera-casa — "¿Cuánta casa puedo comprar?" funnel for first-time buyers
@@ -145,6 +146,7 @@ export default async function PrimeraCasaPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <SpeakableLd url={PAGE_URL} />
 
       <header className="bg-gradient-to-b from-emerald-900 to-emerald-800 px-4 pb-24 pt-10 text-white sm:pt-14">
         <div className="mx-auto max-w-3xl text-center">
