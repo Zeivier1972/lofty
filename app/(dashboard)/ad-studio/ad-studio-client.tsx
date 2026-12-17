@@ -10,7 +10,7 @@ type Variation = {
   angle: string; hook: string; primaryText: string; headline: string; description: string
   cta: string; imageIdea: string; score: number; why: string
 }
-type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds?: number; metaError?: string | null } }
+type Result = { variations: Variation[]; link: string; name: string; basedOn: { posts: number; campaigns: number; metaAds?: number; metaError?: string | null; competitors?: number; competitorError?: string | null; pasted?: boolean }; competitors?: { page: string; daysRunning: number; text: string; snapshotUrl: string }[] }
 
 const AUDIENCE_LABELS: Record<string, string> = {
   international: "Inversionistas de Latinoamérica",
@@ -56,6 +56,7 @@ export default function AdStudioClient() {
   const [language, setLanguage] = useState<"es" | "en">("es")
   const [count, setCount] = useState(12)
   const [goal, setGoal] = useState("")
+  const [competitorText, setCompetitorText] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [result, setResult] = useState<Result | null>(null)
@@ -93,7 +94,7 @@ export default function AdStudioClient() {
       const r = await fetch("/api/ads/variations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectHref: projectHref || null, custom, audience, language, count, goal }),
+        body: JSON.stringify({ projectHref: projectHref || null, custom, audience, language, count, goal, competitorText }),
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || "Error")
@@ -236,6 +237,21 @@ export default function AdStudioClient() {
           </label>
         </div>
 
+        <details className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium text-gray-700">
+            Anuncios de la competencia (opcional)
+          </summary>
+          <p className="mt-2 text-xs text-gray-500">
+            El CRM busca solo en la Biblioteca de anuncios de Meta. Si quieres sumar otros, abre{" "}
+            <a href="https://www.facebook.com/ads/library/?ad_type=housing_ads&country=US" target="_blank" rel="noreferrer" className="text-lofty-600 underline">la Biblioteca de anuncios</a>,
+            busca p. ej. &quot;preconstrucción Miami&quot;, y pega aquí el texto de los que llevan más tiempo activos (dice &quot;En circulación desde…&quot;).
+            La IA estudia sus ángulos; nunca copia su texto ni sus datos.
+          </p>
+          <textarea value={competitorText} onChange={e => setCompetitorText(e.target.value)} rows={4}
+            placeholder="Pega aquí uno o varios anuncios, uno por párrafo. Si puedes, agrega cuántos días lleva activo."
+            className="mt-2 w-full border rounded-lg px-3 py-2 text-sm bg-white" />
+        </details>
+
         <div className="flex flex-wrap items-center gap-3">
           <button onClick={generate} disabled={loading}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-lofty-600 hover:bg-lofty-700 text-white text-sm font-medium disabled:opacity-60">
@@ -257,10 +273,36 @@ export default function AdStudioClient() {
               {!result.basedOn.metaAds && (
                 <> Todavía no se pudieron leer tus resultados de Meta{result.basedOn.metaError ? ` (${result.basedOn.metaError})` : ""}.</>
               )}
+              {result.basedOn.competitors ? (
+                <> También estudió <b>{result.basedOn.competitors} anuncios de la competencia</b> activos en la Biblioteca de anuncios de Meta.</>
+              ) : (
+                <> No se pudo leer la Biblioteca de anuncios de Meta{result.basedOn.competitorError ? ` (${result.basedOn.competitorError})` : ""}{result.basedOn.pasted ? "; usó los anuncios que pegaste" : ""}.</>
+              )}
               No garantiza resultados: la única forma de saberlo es probar 3–5 a la vez con poco presupuesto y quedarte con la que traiga prospectos más baratos.
               Al crear el anuncio en Meta, elige la categoría especial <b>Vivienda</b>.
             </span>
           </div>
+
+          {!!result.competitors?.length && (
+            <details className="bg-white rounded-xl border p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-gray-800">
+                Lo que está corriendo la competencia ({result.competitors.length})
+              </summary>
+              <ul className="mt-3 space-y-3">
+                {result.competitors.map((c, i) => (
+                  <li key={i} className="text-xs text-gray-600 border-l-2 border-gray-200 pl-3">
+                    <p className="font-medium text-gray-800">
+                      {c.page} · {c.daysRunning} días activo
+                      {c.snapshotUrl && (
+                        <> · <a href={c.snapshotUrl} target="_blank" rel="noreferrer" className="text-lofty-600 underline">ver anuncio</a></>
+                      )}
+                    </p>
+                    <p className="mt-0.5">{c.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           <div className="bg-white rounded-xl border p-4 md:p-5 space-y-3">
             <p className="text-sm font-semibold text-gray-900 flex items-center gap-2"><Megaphone className="w-4 h-4 text-lofty-600" /> Crear campaña en Facebook e Instagram</p>
