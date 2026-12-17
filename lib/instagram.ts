@@ -240,3 +240,14 @@ export async function getInstagramMediaCaption(mediaId: string): Promise<string 
     return typeof d.caption === "string" ? d.caption : null
   } catch { return null }
 }
+
+/** Caption and public link of one of our own Instagram media (Social → Comentarios). */
+export async function getInstagramMediaInfo(mediaId: string): Promise<{ title: string | null; link: string | null } | null> {
+  const token = await getToken()
+  if (!token || !mediaId) return null
+  try {
+    const res = await fetch(`${IG_API}/${mediaId}?fields=caption,permalink`, { headers: { Authorization: `Bearer ${token}` } })
+    const d = await res.json()
+    return { title: typeof d.caption === "string" ? d.caption : null, link: typeof d.permalink === "string" ? d.permalink : null }
+  } catch { return null }
+}

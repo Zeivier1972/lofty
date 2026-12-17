@@ -13,7 +13,8 @@ import {
 import { detectProject, projectReply } from "@/lib/projects"
 import { handleCommentKeyword, handleOtherComment, postContextFor, isKnownSocialLead, recognizeSocialLead, keywordTopic, topicGreeting, answerKnownLeadKeyword } from "@/lib/comment-keywords"
 import { usableName, greetingFor } from "@/lib/known-name"
-import { getInstagramMediaCaption } from "@/lib/instagram"
+import { getInstagramMediaCaption, getInstagramMediaInfo } from "@/lib/instagram"
+import { startCommentLog } from "@/lib/social-comments"
 import { isFormFollowup, findFormLead, contactCampaign, formFollowupReply, formFollowupNotification } from "@/lib/form-followup"
 import { ingestLead } from "@/lib/lead-ingest"
 import { generateSocialAIReply, getMatchingProperties, getMatchingPreConstruction, notifyCatherineAboutLead } from "@/lib/social-ai-chat"
@@ -167,11 +168,27 @@ export async function POST(req: Request) {
         // every post) matched the keywords and made the bot DM itself.
         if (igUserId === entry.id || igUserId === process.env.INSTAGRAM_ACCOUNT_ID) continue
 
+        // Social → Comentarios: every comment, with whatever Sofía answers below.
+        const mediaId: string | undefined = val?.media?.id
+        const clog = startCommentLog({
+          platform: "INSTAGRAM",
+          commentId,
+          authorId: igUserId,
+          authorName: igUsername ? `@${igUsername}` : null,
+          text: commentText,
+          postId: mediaId,
+          postInfo: mediaId ? () => getInstagramMediaInfo(mediaId) : undefined,
+        })
+        const cGreet = clog.dm(m => sendCommentGreeting(commentId, igUserId, m))
+        const cPriv = clog.dm(m => replyToComment(commentId, m))
+        const cPub = clog.reply(m => publicReplyToComment(commentId, m))
+
         // Auto-Pilot keywords ("Comenta DOMUS / CASA"): someone who is already a
         // lead gets the link right away; anyone else goes through the sign-up
         // below (name → email → phone) and gets the link at the end.
         // Skipped if Catherine paused Sofía for them.
         const pausedCommenter = await prisma.contact.findFirst({ where: { instagramIgsid: igUserId, sofiaPausedAt: { not: null } }, select: { id: true } })
+        if (pausedCommenter) clog.note("Sofía está en pausa para este contacto: respóndele tú")
         let topic: { label: string; keyword: string } | null = null
         if (!pausedCommenter) {
           const kw = await handleCommentKeyword({
@@ -179,8 +196,8 @@ export async function POST(req: Request) {
             userKey: igUserId,
             who: igUsername ? `@${igUsername}` : "Alguien",
             text: commentText,
-            sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
-            replyPublic: msg => publicReplyToComment(commentId, msg),
+            sendPrivate: cGreet,
+            replyPublic: cPub,
           })
           if (kw && kw.kind === "sent") continue
           if (kw && kw.kind === "signup") topic = kw
@@ -196,8 +213,8 @@ export async function POST(req: Request) {
               userKey: igUserId,
               who: igUsername ? `@${igUsername}` : "Alguien",
               text: commentText,
-              sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
-              replyPublic: msg => publicReplyToComment(commentId, msg),
+              sendPrivate: cGreet,
+              replyPublic: cPub,
               postContext: await postContextFor(val?.media?.id, () => getInstagramMediaCaption(val?.media?.id)),
             }).catch(e => { console.error("[IG bot] other-comment reply failed:", e); return undefined })
             if (r && r.kind === "signup") topic = r
@@ -226,12 +243,12 @@ export async function POST(req: Request) {
           const quietMs = Date.now() - new Date(existing.updatedAt).getTime()
           if (existing.state === "ASKED_NAME" && !existing.firstName && quietMs > RESEND_GREETING_AFTER_MS) {
             const { greeting: retryGreeting } = await buildGreeting(commentText, topic)
-            if (await sendCommentGreeting(commentId, igUserId, retryGreeting)) {
+            if (await cGreet(retryGreeting)) {
               // Touching the row restarts the quiet window above.
               await prisma.instagramConversation
                 .update({ where: { igUserId }, data: { igUsername: igUsername || existing.igUsername } })
                 .catch(() => {})
-              publicReplyToComment(commentId, "¡Hola! Te acabo de enviar un mensaje privado 📩").catch(() => {})
+              cPub("¡Hola! Te acabo de enviar un mensaje privado 📩").catch(() => {})
             }
             continue
           }
@@ -239,7 +256,7 @@ export async function POST(req: Request) {
           const nudge = existing.state === "COMPLETE"
             ? "¡Hola! Ya tenemos tu información 😊 Si tienes preguntas, escríbeme aquí por DM y con gusto te ayudo."
             : "¡Hola! Ya te escribí por mensaje privado 📩 Revisa tu bandeja de DMs para continuar."
-          replyToComment(commentId, nudge).catch(() => {})
+          cPriv(nudge).catch(() => {})
           continue
         }
 
@@ -252,8 +269,8 @@ export async function POST(req: Request) {
             who: igUsername ? `@${igUsername}` : "Alguien",
             text: commentText,
             guide: await keywordGuide(commentText, findCampaign(commentText)),
-            sendPrivate: msg => sendCommentGreeting(commentId, igUserId, msg),
-            replyPublic: msg => publicReplyToComment(commentId, msg),
+            sendPrivate: cGreet,
+            replyPublic: cPub,
             postContext: await postContextFor(val?.media?.id, () => getInstagramMediaCaption(val?.media?.id)),
           }).catch(e => console.error("[IG bot] known-lead keyword reply failed:", e))
           continue
@@ -272,7 +289,7 @@ export async function POST(req: Request) {
           data: { igUserId, igUsername, state: g.state, firstName: g.firstName, sourceCommentId: commentId, campaignKeyword },
         })
 
-        if (!(await sendCommentGreeting(commentId, igUserId, greeting))) {
+        if (!(await cGreet(greeting))) {
           // Leaving the row behind strands this person: every later comment
           // would take the branch above and answer "ya te escribí" about a DM
           // that never arrived. Roll it back so their next comment starts
@@ -297,7 +314,7 @@ export async function POST(req: Request) {
 
         // Public, so the commenter sees it on the post: the greeting itself
         // already used the comment's one private reply.
-        publicReplyToComment(commentId, "¡Hola! Te acabo de enviar un mensaje privado 📩").catch(() => {})
+        cPub("¡Hola! Te acabo de enviar un mensaje privado 📩").catch(() => {})
       }
 
       // ── DM events ─────────────────────────────────────────────────────────
