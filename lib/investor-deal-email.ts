@@ -38,7 +38,7 @@ function homeCard(d: DealRow, contactId: string | null, A: WeeklyState["assumpti
       <p style="margin:2px 0 2px;font-size:14px;color:#111827;font-weight:600">${esc(d.address)}</p>
       <p style="margin:0 0 10px;font-size:13px;color:#6b7280">${esc(d.subType)}${d.subType ? " · " : ""}${facts}${d.hoa ? ` · HOA ${usd(d.hoa)}/mes` : ""}</p>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-        ${row("Renta estimada", `${usd(d.rent)}/mes <span style="color:#6b7280;font-size:12px">(${d.rentComps} rentas comparables, ${usd(d.rentLow)}–${usd(d.rentHigh)})</span>`)}
+        ${row("Renta estimada", `${usd(d.rent)}/mes <span style="color:#6b7280;font-size:12px">(${d.rentComps} ${d.rentSource === "leased" ? "rentas alquiladas" : "rentas comparables"}, ${usd(d.rentLow)}–${usd(d.rentHigh)})</span>`)}
         ${row("Cap rate estimado", `${d.capRate}% · ${d.capBand}`, true)}
         ${row("Retorno comprando de contado", `${d.cashReturn}%`)}
         ${row(`Flujo con ${Math.round(A.downPct * 100)}% de inicial`, flow(d.cashFlow))}

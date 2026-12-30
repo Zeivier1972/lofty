@@ -196,6 +196,9 @@ export async function searchIdxListings(params: {
   maxHoa?: number; maxDom?: number; pool?: boolean; waterfront?: boolean
   minStories?: number; maxStories?: number
   sort?: string; limit?: number; offset?: number; keyword?: string
+  /** Leased/sold in the last N days (StandardStatus Closed) instead of active.
+   *  Used for rent comps: what units actually leased for, not asking rents. */
+  closedWithinDays?: number
 }): Promise<any[]> {
   const token = process.env.BRIDGE_SERVER_TOKEN
   if (!token) throw new Error("BRIDGE_SERVER_TOKEN not set")
@@ -216,8 +219,11 @@ export async function searchIdxListings(params: {
   // InternetEntireListingDisplayYN gates IDX display: listings whose agent/seller
   // opted out must NOT be shown (compliance) — and those are exactly the ones whose
   // photo URLs come back null. Filtering to true fixes both.
+  const closedSince = params.closedWithinDays
+    ? new Date(Date.now() - params.closedWithinDays * 86400000).toISOString().slice(0, 10)
+    : null
   const filters = [
-    `StandardStatus eq 'Active'`,
+    closedSince ? `StandardStatus eq 'Closed' and CloseDate ge ${closedSince}` : `StandardStatus eq 'Active'`,
     resoTypes.length === 1
       ? `PropertyType eq '${esc(resoTypes[0])}'`
       : `(${resoTypes.map(t => `PropertyType eq '${esc(t)}'`).join(" or ")})`,
@@ -323,7 +329,8 @@ export async function searchIdxListings(params: {
   if (params.minStories) storyClauses.push(`StoriesTotal ge ${params.minStories}`)
   if (params.maxStories) storyClauses.push(`StoriesTotal le ${params.maxStories}`)
 
-  const orderBy = params.sort === "price_asc" ? "ListPrice asc"
+  const orderBy = closedSince ? "CloseDate desc"
+    : params.sort === "price_asc" ? "ListPrice asc"
     : params.sort === "price_desc" ? "ListPrice desc"
     : "ModificationTimestamp desc"
 

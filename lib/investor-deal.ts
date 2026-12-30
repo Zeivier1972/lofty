@@ -47,6 +47,9 @@ export const DEAL_ASSUMPTIONS = {
   maxHoaShare: 0.2,
   minCondoYear: 2000,
   minComps: 5,
+  compSqftBand: 0.25, // rent comps within ±25% of the home's size
+  leasedWithinDays: 180, // leased rentals from the last 6 months
+  askingDiscount: 0.05, // when only asking rents exist: rentals lease below asking
   minBalancedCap: 4.5,
 }
 
@@ -84,6 +87,10 @@ export type DealRow = {
   rentComps: number
   rentLow: number
   rentHigh: number
+  /** "leased": rentals that actually leased; "asking": active asking rents, discounted. */
+  rentSource?: "leased" | "asking"
+  /** The rentals behind the estimate (closest in size first), for Catherine's review. */
+  rentCompList?: RentComp[]
   taxMonthly: number
   insMonthly: number
   noiAnnual: number
@@ -102,6 +109,9 @@ export type DealRow = {
   office?: string
   dom?: number | null
 }
+
+export type RentComp = { address: string; rent: number; beds: number; baths: number | null; sqft: number | null; kind: Kind; date?: string }
+export type Kind = "condo" | "townhouse" | "house"
 
 export type ProjectPick = { name: string; place: string; href: string; img: string; alt: string; summary: string; highlight: string }
 
@@ -139,6 +149,10 @@ export function weekKeyFor(d = new Date()): string {
 const EXCLUDE = /no (rent|leas)|rentals? (are )?not (allowed|permitted)|cannot be (rented|leased)|can'?t (rent|lease)|55\s*\+|over 55|age[- ]restricted|auction|tear[- ]?down|fixer|cash only|land value|lot value|needs? (tlc|work|repairs)|handyman|investor special|special assessment/i
 const CONDO = /condo|apartment|co-?op/i
 const TOWNHOUSE = /town|villa/i
+const kindOf = (subType: string): Kind => CONDO.test(subType) ? "condo" : TOWNHOUSE.test(subType) ? "townhouse" : "house"
+// Furnished, seasonal or all-inclusive rentals ask more than an unfurnished
+// yearly lease, which is what an investor's tenant pays.
+const PREMIUM_LEASE = /(?<!un)furnished|seasonal|short[- ]term|vacation|month[- ]to[- ]month|utilities included|all[- ]inclusive/i
 
 function hoaMonthly(l: any): number {
   const fee = Number(l.AssociationFee) || 0
@@ -166,7 +180,7 @@ const median = (xs: number[]) => {
 }
 const round1 = (n: number) => Math.round(n * 10) / 10
 
-export function scoreListing(l: any, rents: { rent: number; comps: number; low: number; high: number }, strategy: Strategy): DealRow {
+export function scoreListing(l: any, rents: { rent: number; comps: number; low: number; high: number; list?: RentComp[] }, strategy: Strategy, source?: "leased" | "asking"): DealRow {
   const A = DEAL_ASSUMPTIONS
   const price = Number(l.ListPrice)
   const subType = String(l.PropertySubType || "")
@@ -203,6 +217,8 @@ export function scoreListing(l: any, rents: { rent: number; comps: number; low: 
     rentComps: rents.comps,
     rentLow: Math.round(rents.low),
     rentHigh: Math.round(rents.high),
+    rentSource: source,
+    rentCompList: rents.list,
     taxMonthly,
     insMonthly,
     noiAnnual,
@@ -222,24 +238,66 @@ export function scoreListing(l: any, rents: { rent: number; comps: number; low: 
   }
 }
 
-/** Rent estimate per bedrooms (+ condo/house when there are enough of that kind). */
-function rentTable(leases: any[]) {
-  const A = DEAL_ASSUMPTIONS
-  const ok = leases.filter(r => {
-    const p = Number(r.ListPrice)
-    return p >= 800 && p <= 12000 && r.BedroomsTotal
-  })
-  return (beds: number, isCondo: boolean) => {
-    const same = ok.filter(r => Number(r.BedroomsTotal) === beds)
-    const kind = same.filter(r => CONDO.test(String(r.PropertySubType || "")) === isCondo)
-    const pool = kind.length >= A.minComps ? kind : same.length >= A.minComps ? same : null
-    if (!pool) return null
-    const prices = pool.map(r => Number(r.ListPrice)).sort((a, b) => a - b)
-    // Drop the top and bottom 10% (furnished/seasonal listings skew the top).
-    const cut = Math.floor(prices.length / 10)
-    const core = prices.slice(cut, prices.length - cut || undefined)
-    return { rent: median(core), comps: pool.length, low: core[0], high: core[core.length - 1] }
+type Lease = { rent: number; beds: number; baths: number | null; sqft: number | null; kind: Kind; address: string; date?: string }
+
+/** Clean MLS lease rows: plausible monthly rent, no furnished/seasonal rentals. */
+export function toLeases(rows: any[], leased: boolean): Lease[] {
+  const out: Lease[] = []
+  for (const r of rows) {
+    const rent = Number((leased && r.ClosePrice) || r.ListPrice)
+    const beds = Number(r.BedroomsTotal)
+    if (!(rent >= 800 && rent <= 12000) || !beds) continue
+    if (PREMIUM_LEASE.test(`${r.Furnished || ""} ${r.LeaseTerm || ""} ${r.PublicRemarks || ""}`)) continue
+    out.push({
+      rent, beds,
+      baths: Number(r.BathroomsTotalDecimal) || null,
+      sqft: Number(r.LivingArea) || null,
+      kind: kindOf(String(r.PropertySubType || "")),
+      address: buildDisplayAddress(r) || String(r.UnparsedAddress || ""),
+      date: leased && r.CloseDate ? String(r.CloseDate).slice(0, 10) : undefined,
+    })
   }
+  return out
+}
+
+/**
+ * Rent estimate for one home, from rentals of the SAME kind (condo, townhouse
+ * or house — a townhouse is never priced off houses) and, when sizes are known,
+ * within ±25% of its square footage. Tries, in order:
+ *   1. same kind + same bedrooms + similar size
+ *   2. same kind + same bedrooms (any size)
+ *   3. same kind + bedrooms ±1 + similar size
+ * With sizes, the estimate is the median rent per sq ft × the home's size,
+ * kept inside the comps' range; otherwise the median rent. Top/bottom 10% dropped.
+ */
+export function estimateRent(leases: Lease[], home: { beds: number; kind: Kind; sqft: number | null }, discount = 0) {
+  const A = DEAL_ASSUMPTIONS
+  const kind = leases.filter(l => l.kind === home.kind)
+  const near = (l: Lease) => !home.sqft || (!!l.sqft && Math.abs(l.sqft - home.sqft) <= home.sqft * A.compSqftBand)
+  const tries = [
+    kind.filter(l => l.beds === home.beds && near(l)),
+    kind.filter(l => l.beds === home.beds),
+    home.sqft ? kind.filter(l => Math.abs(l.beds - home.beds) <= 1 && near(l)) : [],
+  ]
+  const pool = tries.find(t => t.length >= A.minComps)
+  if (!pool) return null
+  const trim = <T,>(xs: T[], v: (x: T) => number) => {
+    const s = [...xs].sort((a, b) => v(a) - v(b))
+    const cut = Math.floor(s.length / 10)
+    return s.slice(cut, s.length - cut || undefined)
+  }
+  const core = trim(pool, l => l.rent)
+  const low = core[0].rent, high = core[core.length - 1].rent
+  let rent = median(core.map(l => l.rent))
+  const sized = pool.filter(l => l.sqft)
+  if (home.sqft && sized.length >= A.minComps) {
+    const ppsf = median(trim(sized, l => l.rent / l.sqft!).map(l => l.rent / l.sqft!))
+    rent = Math.min(high, Math.max(low, ppsf * home.sqft))
+  }
+  rent *= 1 - discount
+  const byClose = [...pool].sort((a, b) => Math.abs((a.sqft || 0) - (home.sqft || 0)) - Math.abs((b.sqft || 0) - (home.sqft || 0)))
+  const list: RentComp[] = byClose.slice(0, 10).map(l => ({ address: l.address, rent: Math.round(l.rent), beds: l.beds, baths: l.baths, sqft: l.sqft, kind: l.kind, date: l.date }))
+  return { rent, comps: pool.length, low: low * (1 - discount), high: high * (1 - discount), list }
 }
 
 /** Why a listing was left out, or null if it passes the protection filters. */
@@ -258,20 +316,28 @@ async function searchCity(zone: Zone, log: string[]): Promise<DealRow[]> {
   const out: DealRow[] = []
   for (const name of [zone.city, ...(zone.aliases || [])]) {
     try {
-      const [sales, leases] = await Promise.all([
+      const [sales, closed, active] = await Promise.all([
         searchIdxListings({ city: name, minPrice: A.minPrice, maxPrice: A.maxPrice, minBeds: 1, maxBeds: 4, sort: "price_asc", limit: 80 }),
-        searchIdxListings({ city: name, mode: "rent", minBeds: 1, maxBeds: 4, limit: 200 }),
+        // What rentals actually leased for. If the feed doesn't expose closed
+        // leases, fall back to asking rents (discounted).
+        searchIdxListings({ city: name, mode: "rent", minBeds: 1, maxBeds: 5, limit: 200, closedWithinDays: A.leasedWithinDays })
+          .catch(e => { log.push(`  ${name}: rentas alquiladas no disponibles (${String(e?.message || e).slice(0, 80)})`); return [] as any[] }),
+        searchIdxListings({ city: name, mode: "rent", minBeds: 1, maxBeds: 5, limit: 200 }),
       ])
-      if (!sales.length && !leases.length) { log.push(`– ${name}: sin datos en el MLS`); continue }
-      const rentFor = rentTable(leases)
+      if (!sales.length && !closed.length && !active.length) { log.push(`– ${name}: sin datos en el MLS`); continue }
+      const leased = toLeases(closed, true)
+      const asking = toLeases(active, false)
       const rejected: Record<string, number> = {}
-      let n = 0
+      let n = 0, nLeased = 0
       for (const l of sales) {
         if (!l.ListPrice || !l.BedroomsTotal) continue
-        const isCondo = CONDO.test(String(l.PropertySubType || ""))
-        const r = rentFor(Number(l.BedroomsTotal), isCondo)
+        const home = { beds: Number(l.BedroomsTotal), kind: kindOf(String(l.PropertySubType || "")), sqft: Number(l.LivingArea) || null }
+        let source: "leased" | "asking" = "leased"
+        let r = estimateRent(leased, home)
+        if (!r) { r = estimateRent(asking, home, A.askingDiscount); source = "asking" }
         if (!r) { rejected["< 5 rentas comparables"] = (rejected["< 5 rentas comparables"] || 0) + 1; continue }
-        const d = scoreListing(l, r, zone.strategy)
+        if (source === "leased") nLeased++
+        const d = scoreListing(l, r, zone.strategy, source)
         d.city = zone.city
         const why = protectionReject(l, d)
         if (why) { rejected[why] = (rejected[why] || 0) + 1; continue }
@@ -279,7 +345,7 @@ async function searchCity(zone: Zone, log: string[]): Promise<DealRow[]> {
         n++
       }
       const rej = Object.entries(rejected).map(([k, v]) => `${v} ${k}`).join(", ")
-      log.push(`${name}: ${sales.length} en venta, ${leases.length} rentas, ${n} pasan${rej ? ` (descartadas: ${rej})` : ""}`)
+      log.push(`${name}: ${sales.length} en venta, ${leased.length} rentas alquiladas + ${asking.length} pedidas, ${n} pasan (${nLeased} con rentas alquiladas)${rej ? ` (descartadas: ${rej})` : ""}`)
     } catch (e: any) {
       log.push(`✗ ${name}: ${e?.message || e}`)
     }
