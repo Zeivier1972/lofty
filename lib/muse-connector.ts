@@ -10,7 +10,7 @@ import { buildCallReport, compactCallReport } from "@/lib/call-report"
 // Muse (Meta) custom connector: an MCP server at /api/mcp so Catherine can ask
 // Muse about her CRM ("¿a quién llamo hoy?"). Access is one secret key she
 // creates in Settings; only its SHA-256 is stored. Muse can read and can add a
-// note or a task — it can never text, email, call or delete anything.
+// note or a task, and create a lead — it can never text, email, call or delete anything.
 
 const KEY = "muse_connector_token"
 
@@ -267,9 +267,11 @@ export const TOOLS: Tool[] = [
   {
     name: "crear_lead",
     description:
-      "Guardar en el CRM a una persona interesada (por ejemplo alguien que escribió por Facebook Marketplace preguntando por una renta). " +
-      "Necesita nombre y teléfono o correo. Si ya existe, actualiza el contacto en vez de duplicarlo. No le envía mensajes a la persona. " +
-      "Save an interested person (e.g. a Marketplace inquiry) as a CRM lead.",
+      "Crear un contacto nuevo (lead) en el CRM: cualquier persona interesada en comprar, rentar, vender o invertir, " +
+      "venga de un grupo de Facebook, Facebook Marketplace, Instagram, un referido o donde sea. " +
+      "Necesita nombre y teléfono o correo. Si ya existe, actualiza el contacto en vez de duplicarlo, y le pone la etiqueta del origen " +
+      "(ej. \"Facebook Group\") para saber de dónde vino. No le envía mensajes ni la llama. " +
+      "Create a new CRM contact/lead from any source (Facebook Group, Marketplace, referral...), tagged with where it came from.",
     inputSchema: {
       type: "object",
       properties: {
@@ -278,10 +280,11 @@ export const TOOLS: Tool[] = [
         telefono: { type: "string", description: "Con código de país si no es de EE. UU., ej. +57 300 123 4567" },
         email: { type: "string" },
         comunidad: { type: "string", description: "Ciudad, barrio o edificio que le interesa, ej. Doral" },
-        interes: { type: "string", enum: ["renta", "compra"], description: "Por defecto renta" },
+        interes: { type: "string", enum: ["renta", "compra", "venta", "inversion"], description: "renta, compra, venta (quiere vender su casa) o inversion. Por defecto renta si viene de Marketplace, si no compra" },
         propiedad: { type: "string", description: "La publicación o propiedad por la que preguntó (opcional)" },
         mensaje: { type: "string", description: "Lo que preguntó o detalles: presupuesto, cuartos, fecha de mudanza, mascotas (opcional)" },
-        origen: { type: "string", description: "De dónde vino, por defecto Facebook Marketplace" },
+        origen: { type: "string", description: "De dónde vino: \"Facebook Group\", \"Facebook Marketplace\", \"Instagram\", \"Referido\"... Por defecto Facebook Marketplace" },
+        grupo: { type: "string", description: "Nombre del grupo de Facebook o la publicación donde apareció (opcional)" },
       },
       required: ["nombre"], additionalProperties: false,
     },
@@ -298,20 +301,28 @@ export const TOOLS: Tool[] = [
       if (phone && (digits.length < 10 || digits.length > 15)) return { error: "El teléfono no parece válido" }
 
       const comunidad = String(a.comunidad || "").trim().slice(0, 80)
-      const compra = a.interes === "compra"
       const origen = String(a.origen || "Facebook Marketplace").trim().slice(0, 60)
       const propiedad = String(a.propiedad || "").trim().slice(0, 200)
       const mensaje = String(a.mensaje || "").trim().slice(0, 1500)
+      const grupo = String(a.grupo || "").trim().slice(0, 120)
       const marketplace = /marketplace/i.test(origen)
+      const fbGroup = /grupo|group/i.test(origen)
+      const interes: "renta" | "compra" | "venta" | "inversion" =
+        ["renta", "compra", "venta", "inversion"].includes(a.interes) ? a.interes : marketplace ? "renta" : "compra"
+      const compra = interes !== "renta"
+      const label = { renta: "Renta", compra: "Compra", venta: "Venta", inversion: "Inversión" }[interes]
+      const want = { renta: "Interesado en rentar", compra: "Interesado en comprar", venta: "Quiere vender", inversion: "Interesado en invertir" }[interes]
+      const sourceTag = marketplace ? "Marketplace" : fbGroup ? "Facebook Group" : origen
 
       const { contactId, isNew } = await ingestLead({
         firstName, lastName: lastName || undefined,
         email: email || undefined, phone: phone || undefined,
-        source: marketplace ? "MARKETPLACE" : "MUSE",
-        campaign: [compra ? "Compra" : "Renta", comunidad].filter(Boolean).join(" — ") || undefined,
+        source: marketplace ? "MARKETPLACE" : fbGroup ? "FACEBOOK_GROUP" : "MUSE",
+        campaign: [label, grupo || comunidad].filter(Boolean).join(" — ") || undefined,
         location: comunidad || undefined,
+        seller: interes === "venta" ? {} : undefined,
         message: [
-          `${compra ? "Interesado en comprar" : "Interesado en rentar"}${comunidad ? ` en ${comunidad}` : ""} (vía ${origen})`,
+          `${want}${comunidad ? ` en ${comunidad}` : ""} (vía ${origen}${grupo ? `: ${grupo}` : ""})`,
           propiedad && `Publicación: ${propiedad}`,
           mensaje && `Mensaje: ${mensaje}`,
         ].filter(Boolean).join(" | "),
@@ -321,7 +332,7 @@ export const TOOLS: Tool[] = [
         skipWelcome: true,
         skipCall: true,
         rental: !compra,
-        tags: [marketplace ? "Marketplace" : "", compra ? "" : "Rentas", comunidad].filter(Boolean),
+        tags: [sourceTag, compra ? "" : "Rentas", interes === "venta" ? "Vendedor" : "", interes === "inversion" ? "Inversionista" : "", comunidad].filter(Boolean),
       })
       return { ok: true, contactId, nuevo: isNew, nombre: [firstName, lastName].filter(Boolean).join(" ") }
     },
