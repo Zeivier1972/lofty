@@ -150,7 +150,7 @@ function DealSection({ d, label, blurb }: { d: DealRow; label: string; blurb: st
             {[d.subType, `${d.beds} hab`, d.baths ? `${d.baths} baños` : "", d.sqft ? `${d.sqft.toLocaleString("en-US")} pies²` : "", d.yearBuilt ? `construida en ${d.yearBuilt}` : ""].filter(Boolean).join(" · ")}
           </p>
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <Metric label="Renta estimada" value={`${usd(d.rent)}/mes`} sub={`${d.rentComps} rentas parecidas: ${usd(d.rentLow)}–${usd(d.rentHigh)}`} />
+            <Metric label="Renta estimada" value={`${usd(d.rent)}/mes`} sub={`${d.rentComps} ${d.rentSource === "leased" ? "rentas alquiladas" : "rentas parecidas"}: ${usd(d.rentLow)}–${usd(d.rentHigh)}`} />
             <Metric label="Cap rate estimado" value={`${d.capRate}%`} sub={d.capBand} strong />
             <Metric label="Comprando de contado" value={`${d.cashReturn}%`} sub="retorno anual estimado" />
             <Metric label={`Flujo con ${pctTxt(A.downPct)}`} value={`${usd(d.cashFlow)}/mes`} sub={`con ${pctTxt(A.foreignDownPct)}: ${usd(d.cashFlow35)}/mes`} />

@@ -6,7 +6,9 @@ import { TrendingUp, Loader2, CheckCircle2, Mail, RefreshCw, Trash2, ArrowUp, Ex
 type Deal = {
   key: string; address: string; city: string; subType: string; beds: number; baths: number | null; yearBuilt: number | null
   price: number; hoa: number; rent: number; rentComps: number; capRate: number; cashReturn: number; cashFlow: number; cashFlow35: number
-  cashNeeded: number; photo?: string
+  cashNeeded: number; photo?: string; sqft?: number | null
+  rentSource?: "leased" | "asking"; rentLow?: number; rentHigh?: number
+  rentCompList?: { address: string; rent: number; beds: number; baths: number | null; sqft: number | null; kind: string; date?: string }[]
 }
 type State = {
   weekKey: string; status: string; note: string | null; approvedAt: string | null; sentAt: string | null
@@ -87,9 +89,28 @@ export default function ReviewClient() {
               <div className="text-sm flex-1 min-w-0">
                 <p className="text-lg font-bold">{usd(pick.price)} <span className="text-sm font-normal text-gray-500">· {pick.city}</span></p>
                 <p className="text-gray-700 truncate">{pick.address}</p>
-                <p className="text-gray-500">{pick.subType} · {pick.beds} hab{pick.baths ? ` · ${pick.baths} baños` : ""}{pick.yearBuilt ? ` · ${pick.yearBuilt}` : ""}{pick.hoa ? ` · HOA ${usd(pick.hoa)}` : ""}</p>
-                <p className="mt-1">Renta est. <b>{usd(pick.rent)}</b> ({pick.rentComps} comps) · Cap rate <b>{pick.capRate}%</b> · Contado {pick.cashReturn}%</p>
+                <p className="text-gray-500">{pick.subType} · {pick.beds} hab{pick.baths ? ` · ${pick.baths} baños` : ""}{pick.sqft ? ` · ${pick.sqft.toLocaleString("en-US")} sq ft` : ""}{pick.yearBuilt ? ` · ${pick.yearBuilt}` : ""}{pick.hoa ? ` · HOA ${usd(pick.hoa)}` : ""}</p>
+                <p className="mt-1">Renta est. <b>{usd(pick.rent)}</b> ({pick.rentComps} {pick.rentSource === "leased" ? "rentas alquiladas" : pick.rentSource === "asking" ? "rentas pedidas, −5%" : "comps"}) · Cap rate <b>{pick.capRate}%</b> · Contado {pick.cashReturn}%</p>
                 <p>Flujo 25%: <b className={flowCls(pick.cashFlow)}>{usd(pick.cashFlow)}/mes</b> · 35%: <b className={flowCls(pick.cashFlow35)}>{usd(pick.cashFlow35)}/mes</b></p>
+                {pick.rentCompList?.length ? (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-emerald-700 font-semibold">Ver comparables de renta</summary>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {pick.rentSource === "leased" ? "Rentas que se alquilaron en los últimos 6 meses" : "Rentas que se piden hoy (la estimación les resta 5%)"}, mismo tipo de propiedad
+                      {pick.sqft ? " y tamaño parecido" : ""}. Rango: {usd(pick.rentLow || 0)}–{usd(pick.rentHigh || 0)}.
+                    </p>
+                    <ul className="mt-1 text-xs space-y-0.5">
+                      {pick.rentCompList.map((c, i) => (
+                        <li key={i} className="flex gap-2">
+                          <b className="w-14 shrink-0">{usd(c.rent)}</b>
+                          <span className="truncate text-gray-600">{c.address} · {c.beds} hab{c.baths ? `/${c.baths} b` : ""}{c.sqft ? ` · ${c.sqft.toLocaleString("en-US")} sq ft` : ""}{c.date ? ` · ${c.date}` : ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : (
+                  <p className="text-xs text-gray-400 mt-1">Calculada con el método anterior. Pulsa «Recalcular casas» arriba para recalcular con comparables del mismo tipo y tamaño.</p>
+                )}
               </div>
             </div>
             {pending && (
@@ -157,7 +178,11 @@ export default function ReviewClient() {
       ) : (
         <>
           <div className={`p-3 rounded-lg text-sm ${pending ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`}>
-            {pending ? "⏳ Esperando tu aprobación." : s.status === "SENT" ? `✅ Enviada el ${new Date(s.sentAt!).toLocaleString("es-US")}. Mira quién la recibió en el aviso de la campana.` : "📤 Enviando los correos…"}
+            {pending ? <>⏳ Esperando tu aprobación.{" "}
+              <button onClick={() => { if (confirm("¿Buscar casas de nuevo con los datos de hoy? Se reemplazan las opciones de esta semana.")) act("rebuild", {}, "Casas recalculadas con los comparables de hoy.") }} disabled={!!busy}
+                className="ml-1 inline-flex items-center gap-1 font-semibold underline disabled:opacity-50">
+                {busy === "rebuild" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} Recalcular casas
+              </button></> : s.status === "SENT" ? `✅ Enviada el ${new Date(s.sentAt!).toLocaleString("es-US")}. Mira quién la recibió en el aviso de la campana.` : "📤 Enviando los correos…"}
           </div>
 
           <section className="bg-white rounded-xl border border-gray-200 p-4">
